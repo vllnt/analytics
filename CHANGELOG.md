@@ -37,6 +37,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Without the provider, the limit stays at 100 until `initAnalytics()` runs.
 - The npm description and keywords changed, and `package.json` now lists `homepage`, `bugs`,
   `author` and `funding`.
+- TypeScript users need `@types/react` 18.2.6 or later, because the compiled `./react`
+  declarations use `React.JSX.Element`. 0.1.1 shipped TypeScript sources that did not name
+  `React.JSX`, so older `@types/react` 18.x versions worked.
 - Internal only: CI, a test that installs the packed package, a docs contract test, and tooling.
 
 ### Fixed
@@ -46,6 +49,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - In `AnalyticsProvider` and `useConsent`, `acceptAll` and `declineAnalytics` save the choice with
   their `consentVersion`; `updateConsent` keeps the stored version. Before, they always saved
   version `1`, so a `consentVersion` above `1` asked the user again on every visit.
+- A stored consent choice is now read even when `localStorage` is full, so a stored decline keeps
+  tracking blocked. Before, the failed write check made it ignored, so tracking started and
+  `AnalyticsProvider` showed the banner again.
 
 ### Security
 

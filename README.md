@@ -223,7 +223,7 @@ The package has no error codes. These are every message it throws or logs as a w
 | Message | Kind | Cause | Fix |
 | --- | --- | --- | --- |
 | `useAnalytics must be used within an AnalyticsProvider` | thrown by `useAnalytics()` | The hook ran outside `<AnalyticsProvider>`. | Render the component inside `<AnalyticsProvider>`, or use `useConsent()`. |
-| `Failed to save consent:` | `console.warn` from `saveConsent()` | Writing `localStorage` or the cookie threw, for example a full quota. | The new choice applies on this page but is not stored, so later visits load the earlier stored choice, if any. A failed accept over a stored decline stays blocked on this page too, because `initAnalytics` re-reads the stored decline. Free storage, or call `clearConsent()` after a failed save. |
+| `Failed to save consent:` | `console.warn` from `saveConsent()` | The write probe (`isStorageAvailable()`) succeeded, but writing the consent value to `localStorage` or setting the cookie threw, for example because the value did not fit in the space left. On a completely full quota the probe fails first, so `saveConsent()` returns without saving and without this warning. | The new choice applies on this page but is not stored, so later visits load the earlier stored choice, if any. A failed accept over a stored decline stays blocked on this page too, because `initAnalytics` re-reads the stored decline. Free storage, or call `clearConsent()` after a failed save. |
 
 ## Limits and gotchas
 
@@ -246,8 +246,11 @@ The package has no error codes. These are every message it throws or logs as a w
 - `disableAnalytics()` keeps the user id and traits; call `resetAnalytics()` to clear them.
 - On the server, `track`, `trackPage`, `identify` and `resetAnalytics` do nothing and `loadConsent`
   returns `null`. `initAnalytics` has no server guard: call it only in the browser.
-- When `localStorage` is unavailable, `saveConsent` and `clearConsent` do nothing, so the choice
-  lasts for the current page only.
+- When `localStorage` cannot be written (`isStorageAvailable()` is `false`, for example blocked or
+  completely full storage), `saveConsent` and `clearConsent` do nothing and log nothing, so a new
+  choice lasts for the current page only. `loadConsent` still reads a stored choice whenever
+  `localStorage` can be read, so a stored decline keeps tracking blocked, also after an accept that
+  could not be saved.
 - `updateConsent("functional", false)` is ignored: functional consent is always on.
   `updateConsent` does nothing while `consent` is `null`.
 - `useConsent()` reads and writes stored consent only; it does not start or stop tracking and does
@@ -269,6 +272,8 @@ AnalyticsProvider mounts
 ## Compatibility
 
 - React: peer range `^18.0.0 || ^19.0.0`, used by `./react` only.
+- TypeScript users need `@types/react` 18.2.6 or later: the `./react` declarations use
+  `React.JSX.Element`.
 - Module formats: ESM and CommonJS, with type declarations for both, from `dist/`.
 - `./react` starts with `"use client"` in both builds; the core entry does not, so server code can
   import it.

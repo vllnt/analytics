@@ -396,6 +396,56 @@ describe("analytics", () => {
     });
   });
 
+  describe("stored consent with full storage (writes throw, reads work)", () => {
+    const storeThenFill = (analytics: boolean) => {
+      const consent: ConsentState = {
+        analytics,
+        functional: true,
+        timestamp: "2025-01-01T00:00:00.000Z",
+        version: 1,
+      };
+      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
+      return vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      });
+    };
+
+    it("a stored decline blocks initAnalytics and drops queued events", () => {
+      const setItemSpy = storeThenFill(false);
+      track("before_decision");
+      trackPage({ path: "/before" });
+      initAnalytics(baseConfig);
+
+      expect(isAnalyticsEnabled()).toBe(false);
+
+      // Free the storage and remove the decline: enabling now flushes nothing.
+      setItemSpy.mockRestore();
+      localStorage.removeItem(CONSENT_STORAGE_KEY);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      enableAnalytics({ ...baseConfig, debug: true });
+
+      expect(isAnalyticsEnabled()).toBe(true);
+      expect(logSpy).not.toHaveBeenCalledWith(
+        "[analytics:track]",
+        expect.anything(),
+      );
+      expect(logSpy).not.toHaveBeenCalledWith(
+        "[analytics:page]",
+        expect.anything(),
+      );
+    });
+
+    it("a stored accept still lets initAnalytics start", () => {
+      storeThenFill(true);
+      initAnalytics(baseConfig);
+
+      expect(isAnalyticsEnabled()).toBe(true);
+    });
+  });
+
   describe("enableAnalytics / disableAnalytics", () => {
     it("enableAnalytics initializes when previously blocked", () => {
       const declinedConsent: ConsentState = {

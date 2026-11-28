@@ -639,6 +639,46 @@ describe("react", () => {
     );
   });
 
+  describe("stored consent with full storage (writes throw, reads work)", () => {
+    const storeThenFill = (analytics: boolean): ConsentState => {
+      const consent: ConsentState = {
+        analytics,
+        functional: true,
+        timestamp: "2025-01-01T00:00:00.000Z",
+        version: 1,
+      };
+      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      });
+      return consent;
+    };
+
+    it("AnalyticsProvider keeps a stored decline and stays blocked", () => {
+      const declined = storeThenFill(false);
+      const { result } = renderHook(() => useAnalytics(), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <AnalyticsProvider config={baseConfig}>{children}</AnalyticsProvider>
+        ),
+      });
+
+      expect(result.current.hasResponded).toBe(true);
+      expect(result.current.consent).toEqual(declined);
+      expect(isAnalyticsEnabled()).toBe(false);
+    });
+
+    it("useConsent keeps a stored accept", () => {
+      const accepted = storeThenFill(true);
+      const { result } = renderHook(() => useConsent());
+
+      expect(result.current.hasResponded).toBe(true);
+      expect(result.current.consent).toEqual(accepted);
+    });
+  });
+
   describe("useConsent without a provider", () => {
     it("acceptAll does not start tracking", () => {
       const { result } = renderHook(() => useConsent());

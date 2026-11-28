@@ -445,7 +445,7 @@ describe("consent", () => {
       removeItemSpy.mockRestore();
     });
 
-    it("loadConsent returns null when storage unavailable (AC-7)", () => {
+    it("loadConsent returns null when localStorage cannot be read (AC-7)", () => {
       expect(loadConsent()).toBe(null);
     });
 
@@ -466,6 +466,48 @@ describe("consent", () => {
       expect(() => {
         clearConsent();
       }).not.toThrow();
+    });
+  });
+
+  describe("full storage (writes throw, reads work)", () => {
+    const store = (analytics: boolean): ConsentState => {
+      const state: ConsentState = {
+        analytics,
+        functional: true,
+        timestamp: "2025-01-01T00:00:00.000Z",
+        version: 1,
+      };
+      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(state));
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      });
+      return state;
+    };
+
+    it("loadConsent returns a stored decline although the write probe fails", () => {
+      const declined = store(false);
+
+      expect(isStorageAvailable()).toBe(false);
+      expect(loadConsent()).toEqual(declined);
+    });
+
+    it("loadConsent returns a stored accept although the write probe fails", () => {
+      const accepted = store(true);
+
+      expect(isStorageAvailable()).toBe(false);
+      expect(loadConsent()).toEqual(accepted);
+    });
+
+    it("loadConsent returns null when only getItem throws", () => {
+      store(false);
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+
+      expect(loadConsent()).toBe(null);
     });
   });
 
