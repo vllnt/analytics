@@ -45,6 +45,19 @@ describe("package exports", () => {
       expect(typeof coreExports.CONSENT_STORAGE_KEY).toBe("string");
       expect(typeof coreExports.CONSENT_VERSION).toBe("number");
     });
+
+    it("constants have their documented values", () => {
+      expect(coreExports.CONSENT_VERSION).toBe(1);
+      expect(coreExports.CONSENT_STORAGE_KEY).toBe("vllnt:analytics-consent");
+      expect(coreExports.CONSENT_COOKIE_NAME).toBe("vllnt-consent");
+      expect(coreExports.DEFAULT_MAX_QUEUED_EVENTS).toBe(100);
+    });
+
+    it("does not export the internal helpers", () => {
+      expect(coreExports).not.toHaveProperty("setMaxQueuedEvents");
+      expect(coreExports).not.toHaveProperty("_resetAnalyticsState");
+      expect(reactExports).not.toHaveProperty("setMaxQueuedEvents");
+    });
   });
 
   describe("react exports (@vllnt/analytics/react)", () => {
@@ -59,6 +72,7 @@ describe("package exports", () => {
 
     it("re-exports initAnalytics for convenience", () => {
       expect(typeof reactExports.initAnalytics).toBe("function");
+      expect(reactExports.initAnalytics).toBe(coreExports.initAnalytics);
     });
   });
 });

@@ -19,6 +19,7 @@ on:
       - "package.json"
       - "tsup.config.ts"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/publish.yml"
   workflow_dispatch:
 

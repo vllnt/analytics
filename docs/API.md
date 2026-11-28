@@ -44,7 +44,8 @@ instance exists. It does not start, and blocks tracking, when Do Not Track is on
 they are never flushed later. With no stored consent it starts, so call it only after the user
 accepts if you need opt-in (`AnalyticsProvider` does this for you). Once tracking is blocked (by a
 blocked init or by `disableAnalytics`), calling `initAnalytics` again does not unblock it; only
-`enableAnalytics` does.
+`enableAnalytics` does. It applies `config.maxQueuedEvents` first, so only the first
+`maxQueuedEvents` queued events are kept.
 
 ```ts
 import { initAnalytics } from "@vllnt/analytics";
@@ -57,7 +58,9 @@ initAnalytics({ app: "my-app", version: 1, debug: true });
 Signature: `track(name: string, properties?: Record<string, unknown>): void`
 
 Records a custom event. Before `initAnalytics` the event is queued; while blocked it is dropped.
-An empty or non-string `name` is ignored.
+An empty or non-string `name` is ignored. The queue keeps the first `maxQueuedEvents` calls to
+`track` and `trackPage` together (default `DEFAULT_MAX_QUEUED_EVENTS`, 100) and drops later
+calls. Events after init are not limited.
 
 ```ts
 import { track } from "@vllnt/analytics";
@@ -69,7 +72,8 @@ track("button_click", { id: "cta-hero" });
 
 Signature: `trackPage(properties?: Record<string, unknown>): void`
 
-Records a page view, queued before init like `track`.
+Records a page view, queued before init like `track`. Page views and custom events share one
+queue limit.
 
 ```ts
 import { trackPage } from "@vllnt/analytics";
@@ -155,6 +159,22 @@ not exported.
 import { getAnalyticsState } from "@vllnt/analytics";
 
 console.log(getAnalyticsState()?.userId);
+```
+
+### `DEFAULT_MAX_QUEUED_EVENTS`
+
+Value: `100`
+
+The default for `AnalyticsConfig.maxQueuedEvents`: how many `track` and `trackPage` calls are
+queued before init. A `maxQueuedEvents` that is not a non-negative safe integer (for example
+`-1`, `1.5` or `NaN`) means this default. `0` queues nothing. `AnalyticsProvider` applies
+`config.maxQueuedEvents` on mount, before `initAnalytics` runs. Without the provider, the default
+applies until `initAnalytics(config)` runs.
+
+```ts
+import { DEFAULT_MAX_QUEUED_EVENTS, initAnalytics } from "@vllnt/analytics";
+
+initAnalytics({ app: "my-app", maxQueuedEvents: DEFAULT_MAX_QUEUED_EVENTS * 2 });
 ```
 
 ### Tutorial helpers
@@ -360,7 +380,9 @@ Signature: `AnalyticsProvider(props: { children: ReactNode; config: AnalyticsCon
 stored decline `track()` calls are dropped, not queued. `acceptAll` and `declineAnalytics` save
 consent with `consentVersion`; `updateConsent` copies the current consent, so it keeps the stored
 version. The actions call `enableAnalytics` or `disableAnalytics`. Before the user responds (no
-stored consent), events are queued in memory and flushed if the user accepts; after
+stored consent), events are queued in memory and flushed if the user accepts; the provider applies
+`config.maxQueuedEvents` during its first render, so the queue keeps the first `maxQueuedEvents`
+events (default 100), including events from child effects on mount. After
 `resetConsent()`, tracking is blocked and events are dropped until the user responds again. Pass a stable
 `config` (for example a module constant), because the init effect depends on it.
 
@@ -439,7 +461,12 @@ In `AnalyticsProvider` and `useConsent`, `acceptAll` and `declineAnalytics` save
 Exported from `@vllnt/analytics` as types only.
 
 ```ts
-type AnalyticsConfig = { app: string; debug?: boolean; version?: number };
+type AnalyticsConfig = {
+  app: string;
+  debug?: boolean;
+  maxQueuedEvents?: number; // events queued before init; default 100, 0 queues nothing
+  version?: number;
+};
 
 type AnalyticsEvent = {
   name: string;

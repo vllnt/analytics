@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   _resetAnalyticsState,
+  DEFAULT_MAX_QUEUED_EVENTS,
   disableAnalytics,
   enableAnalytics,
   getAnalyticsState,
@@ -9,6 +10,7 @@ import {
   initAnalytics,
   isAnalyticsEnabled,
   resetAnalytics,
+  setMaxQueuedEvents,
   track,
   trackPage,
   trackSectionComplete,
@@ -696,6 +698,285 @@ describe("analytics", () => {
 
       expect(isAnalyticsEnabled()).toBe(true);
     });
+  });
+
+  describe("pre-init queue limit", () => {
+    /** Events logged by the flush, as "track:<name>" or "page:<path>". */
+    const flushedEvents = (logSpy: ReturnType<typeof vi.spyOn>): string[] =>
+      (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
+        if (label === "[analytics:track]")
+          return [`track:${(data as { name: string }).name}`];
+        if (label === "[analytics:page]")
+          return [`page:${String((data as { path: unknown }).path)}`];
+        return [];
+      });
+
+    // Each test below starts with a limit above the queued count, so the trim
+    // in initAnalytics cannot hide a missing cap at queue time.
+    it("flushes only the first 100 of 101 events queued before init, in order", () => {
+      for (let index = 0; index < 101; index++) track(`event_${index}`);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
+
+      expect(flushedEvents(logSpy)).toEqual(
+        Array.from({ length: 100 }, (_, index) => `track:event_${index}`),
+      );
+    });
+
+    it("defaults to DEFAULT_MAX_QUEUED_EVENTS, which is 100", () => {
+      expect(DEFAULT_MAX_QUEUED_EVENTS).toBe(100);
+    });
+
+    it("shares one limit between trackPage and track, keeping their order", () => {
+      for (let index = 0; index < 101; index++) {
+        if (index % 2 === 0) trackPage({ path: `/p${index}` });
+        else track(`event_${index}`);
+      }
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
+
+      expect(flushedEvents(logSpy)).toEqual(
+        Array.from({ length: 100 }, (_, index) =>
+          index % 2 === 0 ? `page:/p${index}` : `track:event_${index}`,
+        ),
+      );
+    });
+
+    it.each([
+      [0, []],
+      [3, ["track:event_0", "page:/p1", "track:event_2"]],
+    ])(
+      "initAnalytics with maxQueuedEvents %i trims the queue to that many events",
+      (limit, expected) => {
+        track("event_0");
+        trackPage({ path: "/p1" });
+        track("event_2");
+        track("event_3");
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+        initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: limit });
+
+        expect(flushedEvents(logSpy)).toEqual(expected);
+        expect(isAnalyticsEnabled()).toBe(true);
+      },
+    );
+
+    it("queues nothing after a limit of 0 is set", () => {
+      setMaxQueuedEvents(0);
+      track("dropped");
+      trackPage({ path: "/dropped" });
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
+
+      expect(flushedEvents(logSpy)).toEqual([]);
+    });
+
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "5"])(
+      "falls back to the default for the invalid value %s",
+      (invalid) => {
+        setMaxQueuedEvents(invalid as number);
+        for (let index = 0; index < 101; index++) track(`event_${index}`);
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+        initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
+
+        expect(flushedEvents(logSpy)).toEqual(
+          Array.from({ length: 100 }, (_, index) => `track:event_${index}`),
+        );
+      },
+    );
+
+    it("raising the limit later does not recover dropped events", () => {
+      setMaxQueuedEvents(2);
+      for (let index = 0; index < 5; index++) track(`event_${index}`);
+      setMaxQueuedEvents(10);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 10 });
+
+      expect(flushedEvents(logSpy)).toEqual(["track:event_0", "track:event_1"]);
+    });
+
+    it("does not limit events tracked after init", () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 1 });
+
+      for (let index = 0; index < 150; index++) track(`event_${index}`);
+      trackPage({ path: "/after" });
+
+      expect(flushedEvents(logSpy)).toHaveLength(151);
+    });
+
+    it("_resetAnalyticsState restores the default limit", () => {
+      setMaxQueuedEvents(2);
+      _resetAnalyticsState();
+      for (let index = 0; index < 5; index++) track(`event_${index}`);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 4 });
+
+      expect(flushedEvents(logSpy)).toEqual([
+        "track:event_0",
+        "track:event_1",
+        "track:event_2",
+        "track:event_3",
+      ]);
+    });
+
+    it("a blocked init still drops the queue", () => {
+      Object.defineProperty(navigator, "doNotTrack", {
+        configurable: true,
+        value: "1",
+        writable: true,
+      });
+      track("event_0");
+      initAnalytics({ ...baseConfig, maxQueuedEvents: 5 });
+
+      Object.defineProperty(navigator, "doNotTrack", {
+        configurable: true,
+        value: null,
+        writable: true,
+      });
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      enableAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 5 });
+
+      expect(isAnalyticsEnabled()).toBe(true);
+      expect(flushedEvents(logSpy)).toEqual([]);
+    });
+  });
+
+  describe("blocked after init", () => {
+    let logSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      initAnalytics({ ...baseConfig, debug: true });
+      disableAnalytics();
+      logSpy.mockClear();
+    });
+
+    it("track, trackPage and identify log nothing after disableAnalytics", () => {
+      track("while_blocked");
+      trackPage({ path: "/while-blocked" });
+      identify("user-1");
+
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(getAnalyticsState()?.userId).toBeUndefined();
+    });
+  });
+
+  describe("public state edge cases", () => {
+    it("isAnalyticsEnabled is false before initialization", () => {
+      expect(isAnalyticsEnabled()).toBe(false);
+    });
+
+    it("getAnalyticsState stays undefined after a blocked init", () => {
+      Object.defineProperty(navigator, "doNotTrack", {
+        configurable: true,
+        value: "yes",
+        writable: true,
+      });
+      initAnalytics(baseConfig);
+
+      expect(getAnalyticsState()).toBeUndefined();
+    });
+
+    it("identify ignores non-string user ids", () => {
+      initAnalytics(baseConfig);
+      identify(42 as unknown as string);
+      identify(undefined as unknown as string);
+
+      expect(getAnalyticsState()?.userId).toBeUndefined();
+    });
+
+    it("identify before initialization is not queued", () => {
+      identify("early-user");
+      initAnalytics(baseConfig);
+
+      expect(getAnalyticsState()?.userId).toBeUndefined();
+    });
+
+    it("enableAnalytics stays blocked while stored consent declines", () => {
+      const declined: ConsentState = {
+        analytics: false,
+        functional: true,
+        timestamp: "2025-01-01T00:00:00.000Z",
+        version: 1,
+      };
+      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(declined));
+      initAnalytics(baseConfig);
+
+      enableAnalytics(baseConfig);
+
+      expect(isAnalyticsEnabled()).toBe(false);
+    });
+  });
+
+  describe("tutorial helpers before init and while blocked", () => {
+    const base = {
+      locale: "en",
+      tutorial_id: "intro",
+      tutorial_title: "Intro",
+    };
+    const helpers: [string, () => void][] = [
+      [
+        "tutorial_start",
+        () => {
+          trackTutorialStart(base);
+        },
+      ],
+      [
+        "tutorial_section_view",
+        () => {
+          trackSectionView(base);
+        },
+      ],
+      [
+        "tutorial_section_complete",
+        () => {
+          trackSectionComplete(base);
+        },
+      ],
+      [
+        "tutorial_complete",
+        () => {
+          trackTutorialComplete(base);
+        },
+      ],
+      [
+        "tutorial_navigation",
+        () => {
+          trackTutorialNavigation({ ...base, navigation_type: "toc" });
+        },
+      ],
+      [
+        "tutorial_time_spent",
+        () => {
+          trackTimeSpent({ ...base, time_spent_seconds: 5 });
+        },
+      ],
+    ];
+
+    it.each(helpers)(
+      "%s is queued before init and dropped while blocked",
+      (name, call) => {
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        call();
+        initAnalytics({ ...baseConfig, debug: true });
+        expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
+          name,
+          properties: expect.objectContaining(base),
+        });
+
+        disableAnalytics();
+        logSpy.mockClear();
+        call();
+        expect(logSpy).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("queued page view flush", () => {

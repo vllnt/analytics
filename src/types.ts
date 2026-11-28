@@ -69,6 +69,14 @@ export type AnalyticsConfig = {
   app: string;
   /** Enable debug mode */
   debug?: boolean;
+  /**
+   * How many `track` and `trackPage` calls are queued before `initAnalytics`
+   * runs; later calls are dropped. `0` queues nothing. Defaults to
+   * `DEFAULT_MAX_QUEUED_EVENTS` (100); any value that is not a non-negative
+   * safe integer means the default. `AnalyticsProvider` applies it on mount;
+   * without the provider, the default applies until `initAnalytics` runs.
+   */
+  maxQueuedEvents?: number;
   /** Application version */
   version?: number;
 };

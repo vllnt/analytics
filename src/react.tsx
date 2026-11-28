@@ -10,7 +10,12 @@ import {
   useState,
 } from "react";
 
-import { disableAnalytics, enableAnalytics, initAnalytics } from "./analytics";
+import {
+  disableAnalytics,
+  enableAnalytics,
+  initAnalytics,
+  setMaxQueuedEvents,
+} from "./analytics";
 import {
   clearConsent,
   CONSENT_VERSION,
@@ -56,6 +61,9 @@ export function AnalyticsProvider({
   consentVersion?: number;
 }) {
   const [consent, setConsent] = useState<ConsentState | null>(() => {
+    // Runs once, during the first render: the limit is set before any child
+    // effect can queue an event and before the consent decision.
+    setMaxQueuedEvents(config.maxQueuedEvents);
     const stored = loadConsent();
     if (!stored) return null;
     if (needsRePrompt(stored, consentVersion)) {

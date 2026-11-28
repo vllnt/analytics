@@ -384,6 +384,15 @@ describe("consent", () => {
       ).toBe(null);
     });
 
+    it("returns null when the cookie value is empty", () => {
+      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=`)).toBe(null);
+      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=; a=b`)).toBe(null);
+    });
+
+    it('returns false for any value other than "1"', () => {
+      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=yes`)).toBe(false);
+    });
+
     it("prefers the exact cookie over a look-alike", () => {
       expect(
         getConsentFromCookie(

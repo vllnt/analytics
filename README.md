@@ -54,6 +54,7 @@ Every public export. Full signatures and examples: [`docs/API.md`](docs/API.md).
 | [`disableAnalytics`](docs/API.md#disableanalytics) | `.` | Blocks tracking and empties the queue. |
 | [`isAnalyticsEnabled`](docs/API.md#isanalyticsenabled) | `.` | `true` when started and not blocked. |
 | [`getAnalyticsState`](docs/API.md#getanalyticsstate) | `.` | Current instance state, for debugging. |
+| [`DEFAULT_MAX_QUEUED_EVENTS`](docs/API.md#default_max_queued_events) | `.` | Default `maxQueuedEvents`, `100`. |
 | [`trackTutorialStart`](docs/API.md#tutorial-helpers) | `.` | Tracks a `tutorial_start` event. |
 | [`trackSectionView`](docs/API.md#tutorial-helpers) | `.` | Tracks a `tutorial_section_view` event. |
 | [`trackSectionComplete`](docs/API.md#tutorial-helpers) | `.` | Tracks a `tutorial_section_complete` event. |
@@ -77,7 +78,7 @@ Every public export. Full signatures and examples: [`docs/API.md`](docs/API.md).
 | [`AnalyticsProvider`](docs/API.md#analyticsprovider) | `./react` | Context provider that wires consent to tracking. |
 | [`useAnalytics`](docs/API.md#useanalytics) | `./react` | Provider context: consent state and actions. |
 | [`useConsent`](docs/API.md#useconsent) | `./react` | Standalone consent state; does not start tracking. |
-| [`AnalyticsConfig`](docs/API.md#types) | `.` (type) | `{ app; debug?; version? }`. |
+| [`AnalyticsConfig`](docs/API.md#types) | `.` (type) | `{ app; debug?; maxQueuedEvents?; version? }`. |
 | [`AnalyticsEvent`](docs/API.md#types) | `.` (type) | A queued event: name, properties, timestamp. |
 | [`ConsentCategory`](docs/API.md#types) | `.` (type) | `"analytics" \| "functional"`. |
 | [`ConsentState`](docs/API.md#types) | `.` (type) | Stored consent: categories, timestamp, version. |
@@ -228,10 +229,13 @@ The package has no error codes. These are every message it throws or logs as a w
 
 - No transport and no event callback: events never leave the page. With `debug: true` they are
   logged with `console.log` as `[analytics:track]`, `[analytics:page]` and similar.
-- Before the visitor responds, `track()` and `trackPage()` are queued in memory with no size
-  limit. The first unblocked `initAnalytics()` flushes them; a decline or a Do Not Track block drops
-  them. After `resetConsent()`, tracking is blocked and events are dropped until the visitor
-  responds again.
+- Until `initAnalytics()` runs, `track()` and `trackPage()` are queued in memory. The queue keeps
+  the first `maxQueuedEvents` calls (default 100, shared by both) and drops later ones; `0` queues
+  nothing. `AnalyticsProvider` applies `config.maxQueuedEvents` on mount. Without the provider, the
+  default applies until `initAnalytics()` runs; it then keeps only the first `maxQueuedEvents`
+  queued events. The first unblocked `initAnalytics()` flushes them; a decline or a Do Not Track
+  block drops them. After `resetConsent()`, tracking is blocked and events are dropped until the
+  visitor responds again.
 - `identify()` before init or while blocked does nothing; it is not queued.
 - `track()` with an empty or non-string name and `identify()` with an empty or non-string id do
   nothing.
@@ -259,7 +263,7 @@ AnalyticsProvider mounts
   │    ├─ Do Not Track on ──▶ blocked, queue dropped
   │    └─ otherwise ──▶ started, queue flushed
   ├─ Analytics declined ──▶ disableAnalytics(); track() calls dropped
-  └─ No consent yet ──▶ no init; track() calls queued in memory
+  └─ No consent yet ──▶ no init; first maxQueuedEvents track() calls queued in memory
 ```
 
 ## Compatibility
