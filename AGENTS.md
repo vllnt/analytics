@@ -55,7 +55,7 @@ and in `publish.yml`). The package test's install applies the repo's release-age
 
 Maintainers only; nothing is published from a local machine.
 
-- Canary: every push to `main` that touches the package publishes `@canary`.
+- Canary: every push to `main` publishes `@canary`.
 - Stable: set `version` in `package.json`, add the matching `## [X.Y.Z]` entry to `CHANGELOG.md`,
   merge, then push the tag `vX.Y.Z` on that `main` commit. The workflow publishes `@latest`.
 - Publishing uses npm trusted publishing (OIDC) with provenance; no npm token is stored.
