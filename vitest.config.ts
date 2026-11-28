@@ -25,6 +25,5 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     // Shared dev hosts: keep test parallelism low.
     maxWorkers: 2,
-    setupFiles: ["./src/__tests__/setup.ts"],
   },
 });

@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   _resetAnalyticsState,
   getAnalyticsState,
   identify,
+  initAnalytics,
   isAnalyticsEnabled,
   resetAnalytics,
   track,
@@ -28,6 +29,7 @@ describe("SSR safety (node environment)", () => {
 
   afterEach(() => {
     _resetAnalyticsState();
+    vi.restoreAllMocks();
   });
 
   describe("analytics functions return early without window", () => {
@@ -63,6 +65,19 @@ describe("SSR safety (node environment)", () => {
 
       expect(getAnalyticsState()).toBeUndefined();
       expect(isAnalyticsEnabled()).toBe(false);
+    });
+
+    it("track and trackPage queue nothing in SSR, so a later init flushes nothing", () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      track("ssr_event");
+      trackPage({ path: "/ssr" });
+
+      initAnalytics({ app: "ssr", debug: true });
+
+      const logged = logSpy.mock.calls.map(([label]) => String(label));
+      expect(logged).toContain("[analytics:init]");
+      expect(logged).not.toContain("[analytics:track]");
+      expect(logged).not.toContain("[analytics:page]");
     });
   });
 
