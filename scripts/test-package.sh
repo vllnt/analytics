@@ -9,7 +9,7 @@
 # Stages:
 #   1. pnpm pack into a temp dir outside the repo
 #   2. pnpm add the tarball, react, react-dom, @types/react and typescript,
-#      with the repo's release-age rule (minimumReleaseAge and
+#      with the repo's pnpm version (packageManager) and release-age rule (minimumReleaseAge and
 #      minimumReleaseAgeExclude from pnpm-workspace.yaml)
 #   3. import every "exports" entry of the tarball's package.json (ESM)
 #   4. require every "exports" entry (CJS)
@@ -70,7 +70,14 @@ echo "OK    pack: $(tar -tzf "$tarball" | wc -l | tr -d ' ') file(s)"
 # 2. Clean consumer project
 app="$tmp/app"
 mkdir -p "$app"
-printf '{ "name": "package-consumer", "private": true, "type": "module" }\n' > "$app/package.json"
+# Pin pnpm to the repo's packageManager, so Corepack never resolves a newer pnpm here.
+PACKAGE_MANAGER="$(node -p "require('$ROOT/package.json').packageManager || ''")"
+[[ "$PACKAGE_MANAGER" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  || fail "package.json packageManager is not an exact pnpm version: '$PACKAGE_MANAGER'"
+printf '{ "name": "package-consumer", "private": true, "type": "module", "packageManager": "%s" }\n' \
+  "$PACKAGE_MANAGER" > "$app/package.json"
+APP_PNPM="pnpm@$(cd "$app" && pnpm --version)"
+[[ "$APP_PNPM" == "$PACKAGE_MANAGER" ]] || fail "clean project runs $APP_PNPM, expected $PACKAGE_MANAGER"
 # Apply the repo's release-age rule to this install: copy only the
 # minimumReleaseAge and minimumReleaseAgeExclude keys from pnpm-workspace.yaml.
 awk '/^[^[:space:]#]/ { keep = ($1 == "minimumReleaseAge:" || $1 == "minimumReleaseAgeExclude:") } keep' \
@@ -92,7 +99,7 @@ MIN_RELEASE_AGE="$(sed -n 's/^minimumReleaseAge: //p' "$app/pnpm-workspace.yaml"
     "react@$REACT_VERSION" "react-dom@$REACT_VERSION" \
     "@types/react@$TYPES_REACT_VERSION" "typescript@$TS_VERSION"
 ) || fail "pnpm add tarball into a clean project"
-echo "OK    install: $PKG_NAME with react $REACT_VERSION, typescript $TS_VERSION (minimumReleaseAge $MIN_RELEASE_AGE)"
+echo "OK    install: $PKG_NAME with react $REACT_VERSION, typescript $TS_VERSION ($APP_PNPM, minimumReleaseAge $MIN_RELEASE_AGE)"
 
 # Entry points come from the tarball's own package.json, so a file the
 # exports map points at but the tarball lacks fails here.
