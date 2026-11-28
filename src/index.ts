@@ -1,5 +1,6 @@
 // Core analytics
 export {
+  DEFAULT_MAX_QUEUED_EVENTS,
   disableAnalytics,
   enableAnalytics,
   getAnalyticsState,

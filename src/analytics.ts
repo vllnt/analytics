@@ -17,8 +17,15 @@ type AnalyticsState = {
 
 let analyticsState: AnalyticsState | undefined;
 
+/**
+ * Default `maxQueuedEvents`: how many `track` and `trackPage` calls are kept
+ * in memory before `initAnalytics` runs.
+ */
+export const DEFAULT_MAX_QUEUED_EVENTS = 100;
+
 // Queue for events before initialization
 let eventQueue: AnalyticsEvent[] = [];
+let maxQueuedEvents = DEFAULT_MAX_QUEUED_EVENTS;
 
 // Track initialization state
 let isInitialized = false;
@@ -31,8 +38,29 @@ let isBlocked = false;
 export function _resetAnalyticsState(): void {
   analyticsState = undefined;
   eventQueue = [];
+  maxQueuedEvents = DEFAULT_MAX_QUEUED_EVENTS;
   isInitialized = false;
   isBlocked = false;
+}
+
+/**
+ * Set the pre-init queue limit and keep only the first `limit` queued events.
+ * A value that is not a non-negative safe integer means the default.
+ * @internal
+ */
+export function setMaxQueuedEvents(limit: number | undefined): void {
+  maxQueuedEvents =
+    typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 0
+      ? limit
+      : DEFAULT_MAX_QUEUED_EVENTS;
+  eventQueue = eventQueue.slice(0, maxQueuedEvents);
+}
+
+/**
+ * Queue an event before init; calls past the limit are dropped.
+ */
+function enqueue(event: AnalyticsEvent): void {
+  if (eventQueue.length < maxQueuedEvents) eventQueue.push(event);
 }
 
 /**
@@ -69,6 +97,8 @@ function sendEvent(name: string, properties?: Record<string, unknown>): void {
  */
 export function initAnalytics(config: AnalyticsConfig): void {
   if (analyticsState) return;
+
+  setMaxQueuedEvents(config.maxQueuedEvents);
 
   // Check Do Not Track
   if (isDoNotTrackEnabled()) {
@@ -120,6 +150,8 @@ function processQueue(): void {
 
 /**
  * Track a custom event. Events with an empty or non-string name are ignored.
+ * Before init, only the first `maxQueuedEvents` calls (shared with
+ * `trackPage`) are queued.
  */
 export function track(
   name: string,
@@ -137,7 +169,7 @@ export function track(
   };
 
   if (!isInitialized) {
-    eventQueue.push(event);
+    enqueue(event);
     return;
   }
 
@@ -145,14 +177,15 @@ export function track(
 }
 
 /**
- * Track a page view
+ * Track a page view. Before init, it shares the `maxQueuedEvents` limit with
+ * `track`.
  */
 export function trackPage(properties?: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
   if (isBlocked) return;
 
   if (!isInitialized) {
-    eventQueue.push({
+    enqueue({
       name: "__page__",
       properties,
       timestamp: new Date().toISOString(),

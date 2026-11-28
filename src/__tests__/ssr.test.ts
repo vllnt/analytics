@@ -10,7 +10,16 @@ import {
   track,
   trackPage,
 } from "../analytics";
-import { isDoNotTrackEnabled, isStorageAvailable } from "../consent";
+import {
+  clearConsent,
+  CONSENT_COOKIE_NAME,
+  createAcceptAllConsent,
+  getConsentFromCookie,
+  isDoNotTrackEnabled,
+  isStorageAvailable,
+  loadConsent,
+  saveConsent,
+} from "../consent";
 
 describe("SSR safety (node environment)", () => {
   beforeEach(() => {
@@ -64,6 +73,18 @@ describe("SSR safety (node environment)", () => {
 
     it("isDoNotTrackEnabled returns false in SSR (AC-17)", () => {
       expect(isDoNotTrackEnabled()).toBe(false);
+    });
+
+    it("loadConsent returns null and saveConsent and clearConsent do nothing in SSR", () => {
+      expect(() => {
+        saveConsent(createAcceptAllConsent());
+        clearConsent();
+      }).not.toThrow();
+      expect(loadConsent()).toBe(null);
+    });
+
+    it("getConsentFromCookie parses a Cookie header in SSR", () => {
+      expect(getConsentFromCookie(`a=b; ${CONSENT_COOKIE_NAME}=1`)).toBe(true);
     });
   });
 });

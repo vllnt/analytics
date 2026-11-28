@@ -1,8 +1,14 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
+
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { _resetAnalyticsState, isAnalyticsEnabled, track } from "../analytics";
+import {
+  _resetAnalyticsState,
+  isAnalyticsEnabled,
+  track,
+  trackPage,
+} from "../analytics";
 import { CONSENT_STORAGE_KEY } from "../consent";
 import { AnalyticsProvider, useAnalytics, useConsent } from "../react";
 import type { ConsentState } from "../types";
@@ -486,6 +492,178 @@ describe("react", () => {
         "[analytics:track]",
         expect.anything(),
       );
+    });
+  });
+
+  describe("maxQueuedEvents", () => {
+    /** Queues five events from a child's mount effect, before any consent. */
+    function QueueOnMount() {
+      useEffect(() => {
+        track("event_0");
+        trackPage({ path: "/p1" });
+        track("event_2");
+        track("event_3");
+        track("event_4");
+      }, []);
+      return null;
+    }
+
+    function AcceptButton() {
+      const { acceptAll } = useAnalytics();
+      return (
+        <button onClick={acceptAll} type="button">
+          accept
+        </button>
+      );
+    }
+
+    const flushed = (logSpy: ReturnType<typeof vi.spyOn>): string[] =>
+      (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
+        if (label === "[analytics:track]")
+          return [(data as { name: string }).name];
+        if (label === "[analytics:page]")
+          return [String((data as { path: unknown }).path)];
+        return [];
+      });
+
+    it.each([
+      [0, []],
+      [3, ["event_0", "/p1", "event_2"]],
+      [-1, ["event_0", "/p1", "event_2", "event_3", "event_4"]],
+      [2.5, ["event_0", "/p1", "event_2", "event_3", "event_4"]],
+    ])(
+      "AnalyticsProvider applies maxQueuedEvents %s before the visitor responds",
+      (limit, expected) => {
+        const config = { ...baseConfig, debug: true, maxQueuedEvents: limit };
+        const view = render(
+          <AnalyticsProvider config={config}>
+            <QueueOnMount />
+            <AcceptButton />
+          </AnalyticsProvider>,
+        );
+        expect(isAnalyticsEnabled()).toBe(false);
+
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        act(() => {
+          view.getByRole("button").click();
+        });
+
+        expect(isAnalyticsEnabled()).toBe(true);
+        expect(flushed(logSpy)).toEqual(expected);
+      },
+    );
+
+    it("AnalyticsProvider sets the limit before child effects queue events", () => {
+      function Queue120() {
+        useEffect(() => {
+          for (let index = 0; index < 120; index++) track(`event_${index}`);
+        }, []);
+        return null;
+      }
+      const config = { ...baseConfig, debug: true, maxQueuedEvents: 150 };
+      const view = render(
+        <AnalyticsProvider config={config}>
+          <Queue120 />
+          <AcceptButton />
+        </AnalyticsProvider>,
+      );
+
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      act(() => {
+        view.getByRole("button").click();
+      });
+
+      expect(flushed(logSpy)).toHaveLength(120);
+    });
+  });
+
+  describe("AnalyticsProvider blocking", () => {
+    const debugConfig = { ...baseConfig, debug: true };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <AnalyticsProvider config={debugConfig}>{children}</AnalyticsProvider>
+    );
+
+    it("stays blocked with stored acceptance while Do Not Track is on", () => {
+      Object.defineProperty(navigator, "doNotTrack", {
+        configurable: true,
+        value: "1",
+        writable: true,
+      });
+      localStorage.setItem(
+        CONSENT_STORAGE_KEY,
+        JSON.stringify({
+          analytics: true,
+          functional: true,
+          timestamp: "2025-01-01T00:00:00.000Z",
+          version: 1,
+        }),
+      );
+      try {
+        const { result } = renderHook(() => useAnalytics(), { wrapper });
+
+        expect(result.current.consent?.analytics).toBe(true);
+        expect(isAnalyticsEnabled()).toBe(false);
+      } finally {
+        Object.defineProperty(navigator, "doNotTrack", {
+          configurable: true,
+          value: null,
+          writable: true,
+        });
+      }
+    });
+
+    it.each(["declineAnalytics", "resetConsent"] as const)(
+      "%s drops queued and later events",
+      (action) => {
+        const { result } = renderHook(() => useAnalytics(), { wrapper });
+        track("before_choice");
+        act(() => {
+          result.current[action]();
+        });
+        track("after_choice");
+
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        act(() => {
+          result.current.acceptAll();
+        });
+
+        expect(isAnalyticsEnabled()).toBe(true);
+        expect(logSpy).not.toHaveBeenCalledWith(
+          "[analytics:track]",
+          expect.anything(),
+        );
+      },
+    );
+  });
+
+  describe("useConsent without a provider", () => {
+    it("acceptAll does not start tracking", () => {
+      const { result } = renderHook(() => useConsent());
+      act(() => {
+        result.current.acceptAll();
+      });
+
+      expect(result.current.consent?.analytics).toBe(true);
+      expect(isAnalyticsEnabled()).toBe(false);
+    });
+
+    it("keeps the choice for this page only when storage is unavailable", () => {
+      const setItemSpy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new Error("SecurityError");
+        });
+      const first = renderHook(() => useConsent());
+      act(() => {
+        first.result.current.acceptAll();
+      });
+      expect(first.result.current.hasResponded).toBe(true);
+      first.unmount();
+      setItemSpy.mockRestore();
+
+      const second = renderHook(() => useConsent());
+      expect(second.result.current.hasResponded).toBe(false);
+      expect(second.result.current.consent).toBe(null);
     });
   });
 

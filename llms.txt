@@ -32,7 +32,10 @@ before writing code.
 ## Behaviour
 
 - Events tracked before `initAnalytics()` are queued and flushed on the first unblocked init;
-  a blocked init drops them. The queue has no size limit.
+  a blocked init drops them. The queue keeps the first `maxQueuedEvents` `track()` and
+  `trackPage()` calls (default `DEFAULT_MAX_QUEUED_EVENTS`, 100; `0` queues nothing) and drops
+  later ones. `AnalyticsProvider` applies the option on mount; without it, the default applies
+  until `initAnalytics()` runs.
 - `initAnalytics()` blocks tracking when Do Not Track is on (`"1"` or `"yes"`) or stored consent
   has `analytics: false`. With no stored consent it starts tracking. `AnalyticsProvider` calls it
   while consent has `analytics: true` and calls `disableAnalytics()` after a stored decline, so a
