@@ -5,13 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - 2026-11-27
+## [0.2.0] - 2026-11-28
 
 ### Added
 
 - The package ships version-matched docs for coding agents and other readers: `docs/API.md`
   (every public export with its signature and an example), `llms.txt` and `CHANGELOG.md`.
   `llms.txt` links to these files and to the TypeScript sources in `src/`, which still ship.
+- `maxQueuedEvents` in `AnalyticsConfig` and the `DEFAULT_MAX_QUEUED_EVENTS` constant (`100`): how
+  many `track()` and `trackPage()` calls are queued before `initAnalytics()` runs. `0` queues
+  nothing; a value that is not a non-negative safe integer means the default.
+- Builds from `main` are published to npm under the `canary` dist-tag.
 
 ### Changed
 
@@ -28,6 +32,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking:** when `initAnalytics()` is blocked by Do Not Track or a stored decline, it drops the
   events queued before it, as `disableAnalytics()` does. Before, they were kept and flushed by a
   later successful `enableAnalytics()` (after the user accepted, or Do Not Track was turned off).
+- **Breaking:** before the visitor responds, only the first 100 `track()` and `trackPage()` calls
+  are queued; later calls are dropped. Before, the queue had no size limit.
+  To change the limit, set `maxQueuedEvents` in the `config` you pass to `AnalyticsProvider`.
+- The npm description and keywords changed, and `package.json` now lists `homepage`, `bugs`,
+  `author` and `funding`.
+- Internal only: CI, a test that installs the packed package, a docs contract test, and tooling.
 
 ### Fixed
 
