@@ -42,10 +42,12 @@ export function isStorageAvailable(): boolean {
 }
 
 /**
- * Load consent state from localStorage
+ * Load consent state from localStorage.
+ * Reads directly (no write probe), so a stored choice is still found when the
+ * storage quota is full.
  */
 export function loadConsent(): ConsentState | null {
-  if (!isStorageAvailable()) return null;
+  if (typeof window === "undefined") return null;
 
   try {
     const raw = localStorage.getItem(CONSENT_STORAGE_KEY);

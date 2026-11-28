@@ -23,7 +23,8 @@ one analytics state, so `initAnalytics` from `./react` and `track` from `.` act 
 The ESM and CommonJS builds each have their own copy, so mixing `import` and `require` in one
 process gives two instances.
 
-Peer dependency: `react` `^18.0.0 || ^19.0.0` (used by `./react` only).
+Peer dependency: `react` `^18.0.0 || ^19.0.0` (used by `./react` only). TypeScript users need
+`@types/react` 18.2.6 or later: the `./react` declarations use `React.JSX.Element`.
 
 All browser APIs are guarded, so importing on the server is safe. On the server `track`,
 `trackPage`, `identify` and `resetAnalytics` return early, `loadConsent` returns `null`, and
@@ -217,7 +218,9 @@ Consent is stored as JSON in `localStorage` under `CONSENT_STORAGE_KEY` and mirr
 
 Signature: `loadConsent(): ConsentState | null`
 
-Reads and validates stored consent. `null` when none, invalid, or storage is unavailable.
+Reads and validates stored consent. `null` when none is stored, the value is invalid, there is no
+`window`, or reading `localStorage` throws. It reads without a write probe, so a stored choice is
+found even when the storage quota is full.
 
 ```ts
 import { loadConsent } from "@vllnt/analytics";
@@ -230,8 +233,10 @@ console.log(consent?.analytics);
 
 Signature: `saveConsent(state: ConsentState): void`
 
-Writes consent to `localStorage` and the cookie. Does nothing when storage is unavailable. Logs
-`Failed to save consent:` with `console.warn` when the write throws.
+Writes consent to `localStorage` and the cookie. Does nothing, without a warning, when
+`isStorageAvailable()` is `false`, which includes a completely full quota. Logs
+`Failed to save consent:` with `console.warn` when that probe succeeds but writing the consent
+value or the cookie throws.
 
 ```ts
 import { createAcceptAllConsent, saveConsent } from "@vllnt/analytics";
@@ -339,7 +344,9 @@ console.log(showBanner);
 
 Signature: `isStorageAvailable(): boolean`
 
-`true` when `localStorage` can be written. `false` on the server or when storage throws.
+`true` when a test key can be written to and removed from `localStorage`. `false` on the server
+or when that probe throws, for example when storage is blocked or the quota is full. `loadConsent`
+does not depend on it, so a stored choice can still be read when it is `false`.
 
 ```ts
 import { isStorageAvailable } from "@vllnt/analytics";
