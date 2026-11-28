@@ -168,7 +168,7 @@ Value: `100`
 The default for `AnalyticsConfig.maxQueuedEvents`: how many `track` and `trackPage` calls are
 queued before init. A `maxQueuedEvents` that is not a non-negative safe integer (for example
 `-1`, `1.5` or `NaN`) means this default. `0` queues nothing. `AnalyticsProvider` applies
-`config.maxQueuedEvents` on mount, before the visitor responds. Without the provider, the default
+`config.maxQueuedEvents` on mount, before `initAnalytics` runs. Without the provider, the default
 applies until `initAnalytics(config)` runs.
 
 ```ts

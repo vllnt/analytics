@@ -229,7 +229,7 @@ The package has no error codes. These are every message it throws or logs as a w
 
 - No transport and no event callback: events never leave the page. With `debug: true` they are
   logged with `console.log` as `[analytics:track]`, `[analytics:page]` and similar.
-- Before the visitor responds, `track()` and `trackPage()` are queued in memory. The queue keeps
+- Until `initAnalytics()` runs, `track()` and `trackPage()` are queued in memory. The queue keeps
   the first `maxQueuedEvents` calls (default 100, shared by both) and drops later ones; `0` queues
   nothing. `AnalyticsProvider` applies `config.maxQueuedEvents` on mount. Without the provider, the
   default applies until `initAnalytics()` runs; it then keeps only the first `maxQueuedEvents`

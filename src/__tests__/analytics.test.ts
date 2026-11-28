@@ -711,11 +711,13 @@ describe("analytics", () => {
         return [];
       });
 
+    // Each test below starts with a limit above the queued count, so the trim
+    // in initAnalytics cannot hide a missing cap at queue time.
     it("flushes only the first 100 of 101 events queued before init, in order", () => {
       for (let index = 0; index < 101; index++) track(`event_${index}`);
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-      initAnalytics({ ...baseConfig, debug: true });
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
       expect(flushedEvents(logSpy)).toEqual(
         Array.from({ length: 100 }, (_, index) => `track:event_${index}`),
@@ -733,7 +735,7 @@ describe("analytics", () => {
       }
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-      initAnalytics({ ...baseConfig, debug: true });
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
       expect(flushedEvents(logSpy)).toEqual(
         Array.from({ length: 100 }, (_, index) =>
@@ -746,7 +748,7 @@ describe("analytics", () => {
       [0, []],
       [3, ["track:event_0", "page:/p1", "track:event_2"]],
     ])(
-      "initAnalytics with maxQueuedEvents %i keeps only that many queued events",
+      "initAnalytics with maxQueuedEvents %i trims the queue to that many events",
       (limit, expected) => {
         track("event_0");
         trackPage({ path: "/p1" });
@@ -761,13 +763,13 @@ describe("analytics", () => {
       },
     );
 
-    it("queues nothing more after a limit of 0 is set", () => {
+    it("queues nothing after a limit of 0 is set", () => {
       setMaxQueuedEvents(0);
       track("dropped");
       trackPage({ path: "/dropped" });
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 0 });
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
       expect(flushedEvents(logSpy)).toEqual([]);
     });
@@ -775,18 +777,28 @@ describe("analytics", () => {
     it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "5"])(
       "falls back to the default for the invalid value %s",
       (invalid) => {
+        setMaxQueuedEvents(invalid as number);
         for (let index = 0; index < 101; index++) track(`event_${index}`);
         const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-        initAnalytics({
-          ...baseConfig,
-          debug: true,
-          maxQueuedEvents: invalid as number,
-        });
+        initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
-        expect(flushedEvents(logSpy)).toHaveLength(DEFAULT_MAX_QUEUED_EVENTS);
+        expect(flushedEvents(logSpy)).toEqual(
+          Array.from({ length: 100 }, (_, index) => `track:event_${index}`),
+        );
       },
     );
+
+    it("raising the limit later does not recover dropped events", () => {
+      setMaxQueuedEvents(2);
+      for (let index = 0; index < 5; index++) track(`event_${index}`);
+      setMaxQueuedEvents(10);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 10 });
+
+      expect(flushedEvents(logSpy)).toEqual(["track:event_0", "track:event_1"]);
+    });
 
     it("does not limit events tracked after init", () => {
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});

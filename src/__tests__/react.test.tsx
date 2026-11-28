@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   _resetAnalyticsState,
+  initAnalytics,
   isAnalyticsEnabled,
   track,
   trackPage,
@@ -496,17 +497,20 @@ describe("react", () => {
   });
 
   describe("maxQueuedEvents", () => {
-    /** Queues five events from a child's mount effect, before any consent. */
-    function QueueOnMount() {
+    /** Queues `count` events from a child's mount effect; event 1 is a page view. */
+    function QueueOnMount({ count }: { count: number }) {
       useEffect(() => {
-        track("event_0");
-        trackPage({ path: "/p1" });
-        track("event_2");
-        track("event_3");
-        track("event_4");
-      }, []);
+        for (let index = 0; index < count; index++) {
+          if (index === 1) trackPage({ path: "/p1" });
+          else track(`event_${index}`);
+        }
+      }, [count]);
       return null;
     }
+    const firstEvents = (length: number): string[] =>
+      Array.from({ length }, (_, index) =>
+        index === 1 ? "/p1" : `event_${index}`,
+      );
 
     function AcceptButton() {
       const { acceptAll } = useAnalytics();
@@ -526,30 +530,29 @@ describe("react", () => {
         return [];
       });
 
+    // Analytics is started with a second config whose limit is above the
+    // queued count, so the trim in initAnalytics cannot hide a missing cap.
     it.each([
-      [0, []],
-      [3, ["event_0", "/p1", "event_2"]],
-      [-1, ["event_0", "/p1", "event_2", "event_3", "event_4"]],
-      [2.5, ["event_0", "/p1", "event_2", "event_3", "event_4"]],
+      [0, 5, 0],
+      [3, 5, 3],
+      [-1, 120, 100],
+      [2.5, 120, 100],
     ])(
-      "AnalyticsProvider applies maxQueuedEvents %s before the visitor responds",
-      (limit, expected) => {
-        const config = { ...baseConfig, debug: true, maxQueuedEvents: limit };
-        const view = render(
+      "AnalyticsProvider applies maxQueuedEvents %s before init (%i queued, %i kept)",
+      (limit, queued, kept) => {
+        const config = { ...baseConfig, maxQueuedEvents: limit };
+        render(
           <AnalyticsProvider config={config}>
-            <QueueOnMount />
-            <AcceptButton />
+            <QueueOnMount count={queued} />
           </AnalyticsProvider>,
         );
         expect(isAnalyticsEnabled()).toBe(false);
 
         const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-        act(() => {
-          view.getByRole("button").click();
-        });
+        initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
         expect(isAnalyticsEnabled()).toBe(true);
-        expect(flushed(logSpy)).toEqual(expected);
+        expect(flushed(logSpy)).toEqual(firstEvents(kept));
       },
     );
 
