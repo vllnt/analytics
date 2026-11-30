@@ -10,7 +10,7 @@ import {
   track,
   trackPage,
 } from "../analytics";
-import { CONSENT_STORAGE_KEY } from "../consent";
+import { CONSENT_STORAGE_KEY, loadConsent } from "../consent";
 import { AnalyticsProvider, useAnalytics, useConsent } from "../react";
 import type { ConsentState } from "../types";
 
@@ -132,6 +132,20 @@ describe("react", () => {
       });
 
       expect(result.current.consent?.analytics).toBe(false);
+    });
+
+    it("updateConsent calls in one handler build on each other", () => {
+      const { result } = renderHook(() => useConsent());
+
+      // A "save preferences" form that writes every category in one handler.
+      act(() => {
+        result.current.acceptAll();
+        result.current.updateConsent("analytics", false);
+        result.current.updateConsent("functional", true);
+      });
+
+      expect(result.current.consent?.analytics).toBe(false);
+      expect(loadConsent()?.analytics).toBe(false);
     });
 
     it("updateConsent does nothing when no consent exists", async () => {
@@ -388,6 +402,47 @@ describe("react", () => {
 
       expect(result.current.consent?.functional).toBe(true);
       expect(result.current.consent?.analytics).toBe(true);
+    });
+
+    it("updateConsent calls in one handler keep an analytics opt-out", () => {
+      localStorage.setItem(
+        CONSENT_STORAGE_KEY,
+        JSON.stringify({
+          analytics: true,
+          functional: true,
+          timestamp: "2026-01-01T00:00:00.000Z",
+          version: 1,
+        }),
+      );
+      const { result } = renderHook(() => useAnalytics(), {
+        wrapper: wrapper(),
+      });
+      expect(isAnalyticsEnabled()).toBe(true);
+
+      // A "save preferences" form that writes every category in one handler.
+      act(() => {
+        result.current.updateConsent("analytics", false);
+        result.current.updateConsent("functional", true);
+      });
+
+      expect(result.current.consent?.analytics).toBe(false);
+      expect(loadConsent()?.analytics).toBe(false);
+      expect(isAnalyticsEnabled()).toBe(false);
+    });
+
+    it("acceptAll then updateConsent in one handler keeps the update", () => {
+      const { result } = renderHook(() => useAnalytics(), {
+        wrapper: wrapper(),
+      });
+
+      act(() => {
+        result.current.acceptAll();
+        result.current.updateConsent("analytics", false);
+      });
+
+      expect(result.current.consent?.analytics).toBe(false);
+      expect(loadConsent()?.analytics).toBe(false);
+      expect(isAnalyticsEnabled()).toBe(false);
     });
 
     it("updateConsent does nothing when consent is null (AC-S2)", async () => {

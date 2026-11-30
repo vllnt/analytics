@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -49,6 +50,21 @@ type AnalyticsContextValue = {
 const AnalyticsContext = createContext<AnalyticsContextValue | null>(null);
 
 /**
+ * Consent state plus a ref that every write updates at once. `updateConsent`
+ * reads the ref, so several calls in one event handler build on each other
+ * instead of on the value from the last render.
+ */
+function useLatestConsent(initial: () => ConsentState | null) {
+  const [state, setState] = useState(initial);
+  const latestConsent = useRef(state);
+  const setConsent = useCallback((next: ConsentState | null) => {
+    latestConsent.current = next;
+    setState(next);
+  }, []);
+  return [state, latestConsent, setConsent] as const;
+}
+
+/**
  * Analytics provider component
  */
 export function AnalyticsProvider({
@@ -60,7 +76,7 @@ export function AnalyticsProvider({
   config: AnalyticsConfig;
   consentVersion?: number;
 }) {
-  const [consent, setConsent] = useState<ConsentState | null>(() => {
+  const [consent, latestConsent, setConsent] = useLatestConsent(() => {
     // Runs once, during the first render: the limit is set before any child
     // effect can queue an event and before the consent decision.
     setMaxQueuedEvents(config.maxQueuedEvents);
@@ -92,7 +108,7 @@ export function AnalyticsProvider({
     setConsent(newConsent);
     setHasResponded(true);
     enableAnalytics(config);
-  }, [config, consentVersion]);
+  }, [config, consentVersion, setConsent]);
 
   const declineAnalytics = useCallback(() => {
     const newConsent = {
@@ -103,13 +119,14 @@ export function AnalyticsProvider({
     setConsent(newConsent);
     setHasResponded(true);
     disableAnalytics();
-  }, [consentVersion]);
+  }, [consentVersion, setConsent]);
 
   const updateConsentHandler = useCallback(
     (category: ConsentCategory, value: boolean) => {
-      if (!consent) return;
+      const current = latestConsent.current;
+      if (!current) return;
 
-      const newConsent = updateConsentCategory(consent, category, value);
+      const newConsent = updateConsentCategory(current, category, value);
       saveConsent(newConsent);
       setConsent(newConsent);
 
@@ -122,7 +139,7 @@ export function AnalyticsProvider({
         }
       }
     },
-    [consent, config],
+    [config, latestConsent, setConsent],
   );
 
   const resetConsentHandler = useCallback(() => {
@@ -130,7 +147,7 @@ export function AnalyticsProvider({
     setConsent(null);
     setHasResponded(false);
     disableAnalytics();
-  }, []);
+  }, [setConsent]);
 
   const value = useMemo<AnalyticsContextValue>(
     () => ({
@@ -178,7 +195,7 @@ export function useAnalytics() {
 export function useConsent(options: UseConsentOptions = {}): UseConsentReturn {
   const { consentVersion = CONSENT_VERSION } = options;
 
-  const [consent, setConsent] = useState<ConsentState | null>(() => {
+  const [consent, latestConsent, setConsent] = useLatestConsent(() => {
     const stored = loadConsent();
     if (!stored) return null;
     if (needsRePrompt(stored, consentVersion)) {
@@ -195,7 +212,7 @@ export function useConsent(options: UseConsentOptions = {}): UseConsentReturn {
     saveConsent(newConsent);
     setConsent(newConsent);
     setHasResponded(true);
-  }, [consentVersion]);
+  }, [consentVersion, setConsent]);
 
   const declineAnalytics = useCallback(() => {
     const newConsent = {
@@ -205,24 +222,25 @@ export function useConsent(options: UseConsentOptions = {}): UseConsentReturn {
     saveConsent(newConsent);
     setConsent(newConsent);
     setHasResponded(true);
-  }, [consentVersion]);
+  }, [consentVersion, setConsent]);
 
   const updateConsentHandler = useCallback(
     (category: ConsentCategory, value: boolean) => {
-      if (!consent) return;
+      const current = latestConsent.current;
+      if (!current) return;
 
-      const newConsent = updateConsentCategory(consent, category, value);
+      const newConsent = updateConsentCategory(current, category, value);
       saveConsent(newConsent);
       setConsent(newConsent);
     },
-    [consent],
+    [latestConsent, setConsent],
   );
 
   const resetConsentHandler = useCallback(() => {
     clearConsent();
     setConsent(null);
     setHasResponded(false);
-  }, []);
+  }, [setConsent]);
 
   return {
     acceptAll,
