@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `updateConsent` from `useAnalytics` and `useConsent` builds on the latest consent, so several calls
+  in one event handler keep each other's changes. Before, a later call reset the earlier ones, and a
+  settings form that turned analytics off and then saved the other categories stored
+  `analytics: true` again, so the next visit was tracked.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

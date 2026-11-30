@@ -252,7 +252,8 @@ The package has no error codes. These are every message it throws or logs as a w
   `localStorage` can be read, so a stored decline keeps tracking blocked, also after an accept that
   could not be saved.
 - `updateConsent("functional", false)` is ignored: functional consent is always on.
-  `updateConsent` does nothing while `consent` is `null`.
+  `updateConsent` does nothing while `consent` is `null`. Several `updateConsent` calls in one event
+  handler build on each other.
 - `useConsent()` reads and writes stored consent only; it does not start or stop tracking and does
   not share state with `AnalyticsProvider`.
 - `isLoading` is always `false`.
