@@ -1,6 +1,6 @@
 {
   "name": "@vllnt/analytics",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Cookie consent state and consent-gated event tracking for React and TypeScript, with Do Not Track and an SSR consent cookie.",
   "type": "module",
   "packageManager": "pnpm@12.22.0",
