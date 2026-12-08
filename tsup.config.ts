@@ -16,17 +16,20 @@ type TsupPlugin = NonNullable<Options["plugins"]>[number];
 const hoistUseClientInCjs: TsupPlugin = {
   async buildEnd({ writtenFiles }) {
     if (this.format !== "cjs") return;
-    for (const { name } of writtenFiles) {
-      if (!name.endsWith(".cjs")) continue;
-      const code = await readFile(name, "utf8");
-      const firstLine = code.split("\n", 1)[0] ?? "";
-      const at = firstLine.indexOf(USE_CLIENT);
-      if (at <= 0) continue;
-      await writeFile(
-        name,
-        USE_CLIENT + code.slice(0, at) + code.slice(at + USE_CLIENT.length),
-      );
-    }
+    await Promise.all(
+      writtenFiles
+        .filter(({ name }) => name.endsWith(".cjs"))
+        .map(async ({ name }) => {
+          const code = await readFile(name, "utf8");
+          const firstLine = code.split("\n", 1)[0] ?? "";
+          const at = firstLine.indexOf(USE_CLIENT);
+          if (at <= 0) return;
+          await writeFile(
+            name,
+            USE_CLIENT + code.slice(0, at) + code.slice(at + USE_CLIENT.length),
+          );
+        }),
+    );
   },
   name: "hoist-use-client-in-cjs",
 };

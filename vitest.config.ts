@@ -10,7 +10,7 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      exclude: ["src/__tests__/**", "src/types.ts"],
+      exclude: ["src/tests/**", "src/types.ts"],
       include: ["src/**/*.{ts,tsx}"],
       provider: "v8",
       thresholds: {

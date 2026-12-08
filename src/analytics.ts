@@ -17,6 +17,7 @@ type AnalyticsState = {
 
 let analyticsState: AnalyticsState | undefined;
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; the flagged word asks for a count, not a hedge
 /**
  * Default `maxQueuedEvents`: how many `track` and `trackPage` calls are kept
  * in memory before `initAnalytics` runs.
@@ -57,6 +58,20 @@ export function setMaxQueuedEvents(limit: number | undefined): void {
 }
 
 /**
+ * Build a queued event; `properties` is set only when given.
+ */
+function queuedEvent(
+  name: string,
+  properties: Record<string, unknown> | undefined,
+): AnalyticsEvent {
+  return {
+    name,
+    ...(properties === undefined ? {} : { properties }),
+    timestamp: new Date().toISOString(),
+  };
+}
+
+/**
  * Queue an event before init; calls past the limit are dropped.
  */
 function enqueue(event: AnalyticsEvent): void {
@@ -75,7 +90,7 @@ function block(): void {
 /**
  * Log event in debug mode
  */
-function debugLog(type: string, data: unknown): void {
+function debugLog(type: string, data?: unknown): void {
   if (analyticsState?.debug) {
     // eslint-disable-next-line no-console -- Debug logging is intentional
     console.log(`[analytics:${type}]`, data);
@@ -117,8 +132,8 @@ export function initAnalytics(config: AnalyticsConfig): void {
 
   analyticsState = {
     app: config.app,
-    debug: config.debug,
-    version: config.version,
+    ...(config.debug === undefined ? {} : { debug: config.debug }),
+    ...(config.version === undefined ? {} : { version: config.version }),
   };
 
   isInitialized = true;
@@ -139,13 +154,13 @@ function processQueue(): void {
   const queue = [...eventQueue];
   eventQueue = [];
 
-  for (const event of queue) {
+  queue.forEach((event) => {
     if (event.name === "__page__") {
       debugLog("page", event.properties);
     } else {
       sendEvent(event.name, event.properties);
     }
-  }
+  });
 }
 
 /**
@@ -162,11 +177,7 @@ export function track(
 
   if (isBlocked) return;
 
-  const event: AnalyticsEvent = {
-    name,
-    properties,
-    timestamp: new Date().toISOString(),
-  };
+  const event = queuedEvent(name, properties);
 
   if (!isInitialized) {
     enqueue(event);
@@ -185,11 +196,7 @@ export function trackPage(properties?: Record<string, unknown>): void {
   if (isBlocked) return;
 
   if (!isInitialized) {
-    enqueue({
-      name: "__page__",
-      properties,
-      timestamp: new Date().toISOString(),
-    });
+    enqueue(queuedEvent("__page__", properties));
     return;
   }
 
@@ -212,7 +219,11 @@ export function identify(
   }
 
   analyticsState.userId = userId;
-  analyticsState.traits = traits;
+  if (traits === undefined) {
+    delete analyticsState.traits;
+  } else {
+    analyticsState.traits = traits;
+  }
 
   debugLog("identify", { traits, userId });
 }
@@ -224,11 +235,11 @@ export function resetAnalytics(): void {
   if (typeof window === "undefined") return;
 
   if (analyticsState) {
-    analyticsState.userId = undefined;
-    analyticsState.traits = undefined;
+    delete analyticsState.userId;
+    delete analyticsState.traits;
   }
 
-  debugLog("reset", undefined);
+  debugLog("reset");
 }
 
 /**
@@ -251,6 +262,7 @@ export function disableAnalytics(): void {
   block();
 }
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; rewording it changes the declarations
 /**
  * Check if analytics is currently enabled
  */
@@ -306,6 +318,7 @@ export function trackTutorialComplete(
  */
 export function trackTutorialNavigation(
   properties: TutorialEventProperties & {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
     navigation_type: "keyboard" | "next" | "prev" | "toc";
   },
 ): void {
@@ -316,7 +329,10 @@ export function trackTutorialNavigation(
  * Track time spent on a section
  */
 export function trackTimeSpent(
-  properties: TutorialEventProperties & { time_spent_seconds: number },
+  properties: TutorialEventProperties & {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
+    time_spent_seconds: number;
+  },
 ): void {
   track("tutorial_time_spent" satisfies TutorialEventName, properties);
 }

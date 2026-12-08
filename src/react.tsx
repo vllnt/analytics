@@ -51,8 +51,8 @@ const AnalyticsContext = createContext<AnalyticsContextValue | null>(null);
 
 /**
  * Consent state plus a ref that every write updates at once. `updateConsent`
- * reads the ref, so several calls in one event handler build on each other
- * instead of on the value from the last render.
+ * reads the ref, so calls in one event handler build on each other instead of
+ * on the value from the last render.
  */
 function useLatestConsent(initial: () => ConsentState | null) {
   const [state, setState] = useState(initial);
@@ -65,34 +65,27 @@ function useLatestConsent(initial: () => ConsentState | null) {
 }
 
 /**
- * Analytics provider component
+ * The stored consent, or null when none is stored or it needs a new prompt
+ * (then the stored consent is cleared).
  */
-export function AnalyticsProvider({
-  children,
-  config,
-  consentVersion = CONSENT_VERSION,
-}: {
-  children: ReactNode;
-  config: AnalyticsConfig;
-  consentVersion?: number;
-}) {
-  const [consent, latestConsent, setConsent] = useLatestConsent(() => {
-    // Runs once, during the first render: the limit is set before any child
-    // effect can queue an event and before the consent decision.
-    setMaxQueuedEvents(config.maxQueuedEvents);
-    const stored = loadConsent();
-    if (!stored) return null;
-    if (needsRePrompt(stored, consentVersion)) {
-      clearConsent();
-      return null;
-    }
-    return stored;
-  });
+function loadCurrentConsent(consentVersion: number): ConsentState | null {
+  const stored = loadConsent();
+  if (!stored) return null;
+  if (needsRePrompt(stored, consentVersion)) {
+    clearConsent();
+    return null;
+  }
+  return stored;
+}
 
-  const [hasResponded, setHasResponded] = useState(() => consent !== null);
-
-  // Start analytics when consent allows it; block it (and drop queued
-  // events) when the stored choice is a decline.
+/**
+ * Start analytics when consent allows it; block it (and drop queued events)
+ * when the stored choice is a decline.
+ */
+function useAnalyticsGate(
+  consent: ConsentState | null,
+  config: AnalyticsConfig,
+): void {
   useEffect(() => {
     if (!consent) return;
     if (consent.analytics) {
@@ -101,14 +94,30 @@ export function AnalyticsProvider({
       disableAnalytics();
     }
   }, [consent, config]);
+}
 
+type ConsentSetters = {
+  latestConsent: { readonly current: ConsentState | null };
+  setConsent: (next: ConsentState | null) => void;
+  setHasResponded: (value: boolean) => void;
+};
+
+/**
+ * The provider's consent actions: each saves the choice, then starts or
+ * blocks analytics to match it.
+ */
+function useProviderActions(
+  config: AnalyticsConfig,
+  consentVersion: number,
+  { latestConsent, setConsent, setHasResponded }: ConsentSetters,
+) {
   const acceptAll = useCallback(() => {
     const newConsent = { ...createAcceptAllConsent(), version: consentVersion };
     saveConsent(newConsent);
     setConsent(newConsent);
     setHasResponded(true);
     enableAnalytics(config);
-  }, [config, consentVersion, setConsent]);
+  }, [config, consentVersion, setConsent, setHasResponded]);
 
   const declineAnalytics = useCallback(() => {
     const newConsent = {
@@ -119,7 +128,7 @@ export function AnalyticsProvider({
     setConsent(newConsent);
     setHasResponded(true);
     disableAnalytics();
-  }, [consentVersion, setConsent]);
+  }, [consentVersion, setConsent, setHasResponded]);
 
   const updateConsentHandler = useCallback(
     (category: ConsentCategory, value: boolean) => {
@@ -147,7 +156,49 @@ export function AnalyticsProvider({
     setConsent(null);
     setHasResponded(false);
     disableAnalytics();
-  }, [setConsent]);
+  }, [setConsent, setHasResponded]);
+
+  return {
+    acceptAll,
+    declineAnalytics,
+    resetConsentHandler,
+    updateConsentHandler,
+  };
+}
+
+/**
+ * Analytics provider component
+ */
+export function AnalyticsProvider({
+  children,
+  config,
+  consentVersion = CONSENT_VERSION,
+}: {
+  children: ReactNode;
+  config: AnalyticsConfig;
+  consentVersion?: number;
+}) {
+  const [consent, latestConsent, setConsent] = useLatestConsent(() => {
+    // Runs once, during the first render: the limit is set before any child
+    // effect can queue an event and before the consent decision.
+    setMaxQueuedEvents(config.maxQueuedEvents);
+    return loadCurrentConsent(consentVersion);
+  });
+
+  const [hasResponded, setHasResponded] = useState(() => consent !== null);
+
+  useAnalyticsGate(consent, config);
+
+  const {
+    acceptAll,
+    declineAnalytics,
+    resetConsentHandler,
+    updateConsentHandler,
+  } = useProviderActions(config, consentVersion, {
+    latestConsent,
+    setConsent,
+    setHasResponded,
+  });
 
   const value = useMemo<AnalyticsContextValue>(
     () => ({
@@ -195,15 +246,9 @@ export function useAnalytics() {
 export function useConsent(options: UseConsentOptions = {}): UseConsentReturn {
   const { consentVersion = CONSENT_VERSION } = options;
 
-  const [consent, latestConsent, setConsent] = useLatestConsent(() => {
-    const stored = loadConsent();
-    if (!stored) return null;
-    if (needsRePrompt(stored, consentVersion)) {
-      clearConsent();
-      return null;
-    }
-    return stored;
-  });
+  const [consent, latestConsent, setConsent] = useLatestConsent(() =>
+    loadCurrentConsent(consentVersion),
+  );
 
   const [hasResponded, setHasResponded] = useState(() => consent !== null);
 
