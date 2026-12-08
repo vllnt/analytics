@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 
 import {
   _resetAnalyticsState,
@@ -23,6 +31,64 @@ import {
 import { CONSENT_STORAGE_KEY } from "../consent";
 import type { ConsentState } from "../types";
 
+import { times } from "./helpers";
+
+type LogSpy = MockInstance<typeof console.log>;
+
+/** Keys of the analytics state, in insertion order. */
+const stateKeys = (): string[] => Object.keys(getAnalyticsState() ?? {});
+
+/** Store a consent choice in localStorage. */
+const stored = (analytics: boolean): void => {
+  const consent: ConsentState = {
+    analytics,
+    functional: true,
+    timestamp: "2025-01-01T00:00:00.000Z",
+    version: 1,
+  };
+  localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
+};
+
+/** Set navigator.doNotTrack to a header value such as "1". */
+const setDoNotTrack = (value: string): void => {
+  Object.defineProperty(navigator, "doNotTrack", {
+    configurable: true,
+    value,
+    writable: true,
+  });
+};
+
+/** Unset navigator.doNotTrack. */
+const clearDoNotTrack = (): void => {
+  Object.defineProperty(navigator, "doNotTrack", {
+    configurable: true,
+    // eslint-disable-next-line unicorn/no-null -- navigator.doNotTrack is null when unset (DOM contract)
+    value: null,
+    writable: true,
+  });
+};
+
+/** Store a consent choice, then make every storage write throw. */
+const storeThenFill = (analytics: boolean) => {
+  stored(analytics);
+  return vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException(
+      "The quota has been exceeded.",
+      "QuotaExceededError",
+    );
+  });
+};
+
+/** Events logged by the flush, as "track:<name>" or "page:<path>". */
+const flushedEvents = (logSpy: LogSpy): string[] =>
+  (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
+    if (label === "[analytics:track]")
+      return [`track:${(data as { name: string }).name}`];
+    if (label === "[analytics:page]")
+      return [`page:${String((data as { path: unknown }).path)}`];
+    return [];
+  });
+
 describe("analytics", () => {
   const baseConfig = { app: "test-app", version: 1 };
 
@@ -32,11 +98,7 @@ describe("analytics", () => {
     vi.restoreAllMocks();
 
     // Reset navigator.doNotTrack
-    Object.defineProperty(navigator, "doNotTrack", {
-      configurable: true,
-      value: null,
-      writable: true,
-    });
+    clearDoNotTrack();
   });
 
   afterEach(() => {
@@ -63,11 +125,7 @@ describe("analytics", () => {
     });
 
     it("blocks analytics when Do Not Track is enabled", () => {
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value: "1",
-        writable: true,
-      });
+      setDoNotTrack("1");
 
       initAnalytics(baseConfig);
 
@@ -112,7 +170,7 @@ describe("analytics", () => {
     });
 
     it("logs init in debug mode", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
 
@@ -127,7 +185,7 @@ describe("analytics", () => {
 
   describe("track", () => {
     it("ignores empty or non-string event names", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
       logSpy.mockClear();
@@ -138,7 +196,7 @@ describe("analytics", () => {
     });
 
     it("does not queue invalid event names before initialization", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       track("");
       initAnalytics({ ...baseConfig, debug: true });
@@ -183,7 +241,7 @@ describe("analytics", () => {
     });
 
     it("tracks events after initialization", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
 
@@ -198,7 +256,7 @@ describe("analytics", () => {
     });
 
     it("processes queued events on initialization", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       // Queue event
       track("queued_event", { queued: true });
@@ -218,7 +276,7 @@ describe("analytics", () => {
 
   describe("trackPage", () => {
     it("tracks page view after initialization", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
       trackPage({ path: "/test" });
@@ -267,7 +325,7 @@ describe("analytics", () => {
     });
 
     it("identifies user after initialization", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
       identify("user-123", { email: "test@example.com" });
@@ -313,7 +371,7 @@ describe("analytics", () => {
 
   describe("resetAnalytics", () => {
     it("clears user data from state", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
       identify("user-123", { email: "test@example.com" });
@@ -337,23 +395,6 @@ describe("analytics", () => {
   });
 
   describe("blocked initAnalytics", () => {
-    const stored = (analytics: boolean): void => {
-      const consent: ConsentState = {
-        analytics,
-        functional: true,
-        timestamp: "2025-01-01T00:00:00.000Z",
-        version: 1,
-      };
-      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
-    };
-    const setDoNotTrack = (value: null | string): void => {
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value,
-        writable: true,
-      });
-    };
-
     it("drops events queued before an init blocked by declined consent", () => {
       stored(false);
       track("before_decision");
@@ -361,7 +402,7 @@ describe("analytics", () => {
       initAnalytics(baseConfig);
 
       stored(true);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       enableAnalytics({ ...baseConfig, debug: true });
 
       expect(isAnalyticsEnabled()).toBe(true);
@@ -384,8 +425,8 @@ describe("analytics", () => {
       track("before_decision");
       initAnalytics(baseConfig);
 
-      setDoNotTrack(null);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      clearDoNotTrack();
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       enableAnalytics({ ...baseConfig, debug: true });
 
       expect(isAnalyticsEnabled()).toBe(true);
@@ -397,22 +438,6 @@ describe("analytics", () => {
   });
 
   describe("stored consent with full storage (writes throw, reads work)", () => {
-    const storeThenFill = (analytics: boolean) => {
-      const consent: ConsentState = {
-        analytics,
-        functional: true,
-        timestamp: "2025-01-01T00:00:00.000Z",
-        version: 1,
-      };
-      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
-      return vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-        throw new DOMException(
-          "The quota has been exceeded.",
-          "QuotaExceededError",
-        );
-      });
-    };
-
     it("a stored decline blocks initAnalytics and drops queued events", () => {
       const setItemSpy = storeThenFill(false);
       track("before_decision");
@@ -424,7 +449,7 @@ describe("analytics", () => {
       // Free the storage and remove the decline: enabling now flushes nothing.
       setItemSpy.mockRestore();
       localStorage.removeItem(CONSENT_STORAGE_KEY);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       enableAnalytics({ ...baseConfig, debug: true });
 
       expect(isAnalyticsEnabled()).toBe(true);
@@ -472,11 +497,7 @@ describe("analytics", () => {
     });
 
     it("enableAnalytics does not re-enable when Do Not Track is set", () => {
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value: "1",
-        writable: true,
-      });
+      setDoNotTrack("1");
 
       initAnalytics(baseConfig);
 
@@ -506,7 +527,7 @@ describe("analytics", () => {
       disableAnalytics();
 
       // Initialize - queued events should not be processed
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true });
 
@@ -536,19 +557,49 @@ describe("analytics", () => {
       expect(state).toBeDefined();
       expect(state?.app).toBe("test-app");
     });
+
+    it("keeps state keys in the order they are set and leaves unset ones out", () => {
+      vi.spyOn(console, "log").mockReturnValue();
+
+      initAnalytics({ app: "test-app", debug: true, version: 2 });
+      expect(stateKeys()).toEqual(["app", "debug", "version"]);
+
+      identify("user-1", { plan: "pro" });
+      expect(stateKeys()).toEqual([
+        "app",
+        "debug",
+        "version",
+        "userId",
+        "traits",
+      ]);
+
+      resetAnalytics();
+      expect(stateKeys()).toEqual(["app", "debug", "version"]);
+
+      identify("user-2");
+      expect(stateKeys()).toEqual(["app", "debug", "version", "userId"]);
+    });
+
+    it("leaves debug and version out of the state when the config has none", () => {
+      initAnalytics({ app: "test-app" });
+
+      expect(stateKeys()).toEqual(["app"]);
+    });
   });
 
   describe("tutorial tracking helpers", () => {
     const baseTutorialProps = {
       locale: "en",
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
       tutorial_id: "test-tutorial",
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
       tutorial_title: "Test Tutorial",
     };
 
-    let logSpy: ReturnType<typeof vi.spyOn>;
+    let logSpy: LogSpy;
 
     beforeEach(() => {
-      logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      logSpy = vi.spyOn(console, "log").mockReturnValue();
       initAnalytics({ ...baseConfig, debug: true });
     });
 
@@ -557,118 +608,112 @@ describe("analytics", () => {
     });
 
     it("trackTutorialStart tracks tutorial_start event", () => {
-      trackTutorialStart({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         total_sections: 5,
-      });
+      };
+      const expected = { ...properties };
+
+      trackTutorialStart(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_start",
-        properties: {
-          locale: "en",
-          total_sections: 5,
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
     it("trackSectionView tracks tutorial_section_view event", () => {
-      trackSectionView({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_id: "section-1",
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_index: 0,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         total_sections: 5,
-      });
+      };
+      const expected = { ...properties };
+
+      trackSectionView(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_section_view",
-        properties: {
-          locale: "en",
-          section_id: "section-1",
-          section_index: 0,
-          total_sections: 5,
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
     it("trackSectionComplete tracks tutorial_section_complete event", () => {
-      trackSectionComplete({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         completion_percent: 20,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_id: "section-1",
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_index: 0,
-      });
+      };
+      const expected = { ...properties };
+
+      trackSectionComplete(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_section_complete",
-        properties: {
-          completion_percent: 20,
-          locale: "en",
-          section_id: "section-1",
-          section_index: 0,
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
     it("trackTutorialComplete tracks tutorial_complete event", () => {
-      trackTutorialComplete({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         completion_percent: 100,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         total_sections: 5,
-      });
+      };
+      const expected = { ...properties };
+
+      trackTutorialComplete(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_complete",
-        properties: {
-          completion_percent: 100,
-          locale: "en",
-          total_sections: 5,
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
     it("trackTutorialNavigation tracks tutorial_navigation event", () => {
-      trackTutorialNavigation({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         navigation_type: "next",
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_id: "section-2",
-      });
+      } satisfies Parameters<typeof trackTutorialNavigation>[0];
+      const expected = { ...properties };
+
+      trackTutorialNavigation(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_navigation",
-        properties: {
-          locale: "en",
-          navigation_type: "next",
-          section_id: "section-2",
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
     it("trackTimeSpent tracks tutorial_time_spent event", () => {
-      trackTimeSpent({
+      const properties = {
         ...baseTutorialProps,
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         section_id: "section-1",
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
         time_spent_seconds: 120,
-      });
+      };
+      const expected = { ...properties };
+
+      trackTimeSpent(properties);
 
       expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
         name: "tutorial_time_spent",
-        properties: {
-          locale: "en",
-          section_id: "section-1",
-          time_spent_seconds: 120,
-          tutorial_id: "test-tutorial",
-          tutorial_title: "Test Tutorial",
-        },
+        properties: expected,
       });
     });
 
@@ -680,24 +725,29 @@ describe("analytics", () => {
         "toc",
       ];
 
-      for (const navType of navTypes) {
-        trackTutorialNavigation({
+      navTypes.forEach((navType) => {
+        const properties = {
           ...baseTutorialProps,
+          // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
           navigation_type: navType,
+          // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
           section_id: "section-1",
-        });
+        };
+        const expected = { ...properties };
+
+        trackTutorialNavigation(properties);
 
         expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
           name: "tutorial_navigation",
-          properties: expect.objectContaining({ navigation_type: navType }),
+          properties: expected,
         });
-      }
+      });
     });
   });
 
   describe("consent lifecycle integration", () => {
     it("queued events are permanently lost after disable/enable cycle (AC-15)", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       track("queued_event_1", { data: "before_decline" });
       track("queued_event_2", { data: "before_decline" });
@@ -751,21 +801,13 @@ describe("analytics", () => {
   });
 
   describe("pre-init queue limit", () => {
-    /** Events logged by the flush, as "track:<name>" or "page:<path>". */
-    const flushedEvents = (logSpy: ReturnType<typeof vi.spyOn>): string[] =>
-      (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
-        if (label === "[analytics:track]")
-          return [`track:${(data as { name: string }).name}`];
-        if (label === "[analytics:page]")
-          return [`page:${String((data as { path: unknown }).path)}`];
-        return [];
-      });
-
     // Each test below starts with a limit above the queued count, so the trim
     // in initAnalytics cannot hide a missing cap at queue time.
     it("flushes only the first 100 of 101 events queued before init, in order", () => {
-      for (let index = 0; index < 101; index++) track(`event_${index}`);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      times(101, (index) => {
+        track(`event_${index}`);
+      });
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
@@ -779,11 +821,11 @@ describe("analytics", () => {
     });
 
     it("shares one limit between trackPage and track, keeping their order", () => {
-      for (let index = 0; index < 101; index++) {
+      times(101, (index) => {
         if (index % 2 === 0) trackPage({ path: `/p${index}` });
         else track(`event_${index}`);
-      }
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      });
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
@@ -804,7 +846,7 @@ describe("analytics", () => {
         trackPage({ path: "/p1" });
         track("event_2");
         track("event_3");
-        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
         initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: limit });
 
@@ -817,7 +859,7 @@ describe("analytics", () => {
       setMaxQueuedEvents(0);
       track("dropped");
       trackPage({ path: "/dropped" });
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
@@ -828,8 +870,10 @@ describe("analytics", () => {
       "falls back to the default for the invalid value %s",
       (invalid) => {
         setMaxQueuedEvents(invalid as number);
-        for (let index = 0; index < 101; index++) track(`event_${index}`);
-        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        times(101, (index) => {
+          track(`event_${index}`);
+        });
+        const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
         initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
@@ -841,9 +885,11 @@ describe("analytics", () => {
 
     it("raising the limit later does not recover dropped events", () => {
       setMaxQueuedEvents(2);
-      for (let index = 0; index < 5; index++) track(`event_${index}`);
+      times(5, (index) => {
+        track(`event_${index}`);
+      });
       setMaxQueuedEvents(10);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 10 });
 
@@ -851,10 +897,12 @@ describe("analytics", () => {
     });
 
     it("does not limit events tracked after init", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 1 });
 
-      for (let index = 0; index < 150; index++) track(`event_${index}`);
+      times(150, (index) => {
+        track(`event_${index}`);
+      });
       trackPage({ path: "/after" });
 
       expect(flushedEvents(logSpy)).toHaveLength(151);
@@ -863,8 +911,10 @@ describe("analytics", () => {
     it("_resetAnalyticsState restores the default limit", () => {
       setMaxQueuedEvents(2);
       _resetAnalyticsState();
-      for (let index = 0; index < 5; index++) track(`event_${index}`);
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      times(5, (index) => {
+        track(`event_${index}`);
+      });
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 4 });
 
@@ -877,20 +927,12 @@ describe("analytics", () => {
     });
 
     it("a blocked init still drops the queue", () => {
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value: "1",
-        writable: true,
-      });
+      setDoNotTrack("1");
       track("event_0");
       initAnalytics({ ...baseConfig, maxQueuedEvents: 5 });
 
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value: null,
-        writable: true,
-      });
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      clearDoNotTrack();
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       enableAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 5 });
 
       expect(isAnalyticsEnabled()).toBe(true);
@@ -899,10 +941,10 @@ describe("analytics", () => {
   });
 
   describe("blocked after init", () => {
-    let logSpy: ReturnType<typeof vi.spyOn>;
+    let logSpy: LogSpy;
 
     beforeEach(() => {
-      logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      logSpy = vi.spyOn(console, "log").mockReturnValue();
       initAnalytics({ ...baseConfig, debug: true });
       disableAnalytics();
       logSpy.mockClear();
@@ -924,11 +966,7 @@ describe("analytics", () => {
     });
 
     it("getAnalyticsState stays undefined after a blocked init", () => {
-      Object.defineProperty(navigator, "doNotTrack", {
-        configurable: true,
-        value: "yes",
-        writable: true,
-      });
+      setDoNotTrack("yes");
       initAnalytics(baseConfig);
 
       expect(getAnalyticsState()).toBeUndefined();
@@ -968,7 +1006,9 @@ describe("analytics", () => {
   describe("tutorial helpers before init and while blocked", () => {
     const base = {
       locale: "en",
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
       tutorial_id: "intro",
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
       tutorial_title: "Intro",
     };
     const helpers: [string, () => void][] = [
@@ -999,12 +1039,14 @@ describe("analytics", () => {
       [
         "tutorial_navigation",
         () => {
+          // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
           trackTutorialNavigation({ ...base, navigation_type: "toc" });
         },
       ],
       [
         "tutorial_time_spent",
         () => {
+          // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key
           trackTimeSpent({ ...base, time_spent_seconds: 5 });
         },
       ],
@@ -1013,7 +1055,7 @@ describe("analytics", () => {
     it.each(helpers)(
       "%s is queued before init and dropped while blocked",
       (name, call) => {
-        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, "log").mockReturnValue();
         call();
         initAnalytics({ ...baseConfig, debug: true });
         expect(logSpy).toHaveBeenCalledWith("[analytics:track]", {
@@ -1031,7 +1073,7 @@ describe("analytics", () => {
 
   describe("queued page view flush", () => {
     it("processQueue flushes queued page views via __page__ debug path (AC-5)", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       trackPage({ path: "/queued-page" });
 
@@ -1045,7 +1087,7 @@ describe("analytics", () => {
     });
 
     it("processQueue flushes both page views and regular events", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
 
       track("regular_event", { key: "value" });
       trackPage({ path: "/test-page" });

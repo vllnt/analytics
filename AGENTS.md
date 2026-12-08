@@ -32,8 +32,8 @@ and in `publish.yml`). The package test's install applies the repo's release-age
 - `src/analytics.ts`: module-level singleton, pre-init event queue, DNT/consent blocking, tutorial helpers.
 - `src/consent.ts`: consent storage and cookie (`vllnt-consent`), DNT check, validators.
 - `src/types.ts`: public types.
-- `src/__tests__/`: Vitest tests (jsdom).
-- `src/__tests__/documentation.test.ts`: the docs contract. README section order, install and quick start
+- `src/tests/`: Vitest tests (jsdom).
+- `src/tests/documentation.test.ts`: the docs contract. README section order, install and quick start
   in the first 40 lines, tagged and type-checked examples, every export and error documented,
   links, footer and `llms.txt` ecosystem block. Update the docs with any API change.
 - `tsup.config.ts`: build config. Shared chunks keep the singleton shared across both entries.
@@ -50,6 +50,13 @@ and in `publish.yml`). The package test's install applies the repo's release-age
 - Published exports (`.`, `./react`, `./package.json`) and the `react` peer range
   (`^18.0.0 || ^19.0.0`) are public API; do not change them without a version decision.
 - Do not add analytics vendor dependencies to the core.
+
+## Foundation
+
+This package follows @vllnt/typescript and @vllnt/eslint-config strictly. Never turn off a tsconfig flag, add a
+local rule override or ignore, or use an inline eslint config to get green. A disable comment is for one line, names
+the rule and gives a reason (`// eslint-disable-next-line <rule> -- <why>`). If a rule is wrong, fix it in
+@vllnt/eslint-config. `pnpm lint` and `pnpm typecheck` pass with zero warnings.
 
 ## Releases
 

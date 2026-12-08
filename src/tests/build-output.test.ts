@@ -28,15 +28,16 @@ function directives(file: string): string[] {
     ts.ScriptKind.JS,
   );
   const found: string[] = [];
-  for (const statement of source.statements) {
+  source.statements.every((statement) => {
     if (
       !ts.isExpressionStatement(statement) ||
       !ts.isStringLiteral(statement.expression)
     ) {
-      break;
+      return false;
     }
     found.push(statement.expression.text);
-  }
+    return true;
+  });
   return found;
 }
 

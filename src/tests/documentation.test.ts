@@ -81,23 +81,25 @@ type CodeBlock = { code: string; end: number; file: string; lang: string };
 function codeBlocks(file: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
   let open: undefined | { lang: string; lines: string[] };
-  for (const [index, line] of read(file).split("\n").entries()) {
-    if (!line.startsWith("```")) {
-      open?.lines.push(line);
-      continue;
-    }
-    if (open) {
-      blocks.push({
-        code: open.lines.join("\n"),
-        end: index + 1,
-        file,
-        lang: open.lang,
-      });
-      open = undefined;
-    } else {
-      open = { lang: line.slice(3).trim(), lines: [] };
-    }
-  }
+  read(file)
+    .split("\n")
+    .forEach((line, index) => {
+      if (!line.startsWith("```")) {
+        open?.lines.push(line);
+        return;
+      }
+      if (open) {
+        blocks.push({
+          code: open.lines.join("\n"),
+          end: index + 1,
+          file,
+          lang: open.lang,
+        });
+        open = undefined;
+      } else {
+        open = { lang: line.slice(3).trim(), lines: [] };
+      }
+    });
   if (open) throw new Error(`${file} has an unclosed code block`);
   return blocks;
 }
@@ -107,7 +109,7 @@ function anchors(file: string): Set<string> {
   const seen = new Map<string, number>();
   const result = new Set<string>();
   const text = read(file).replaceAll(/```[\s\S]*?```/g, "");
-  for (const match of text.matchAll(/^#{1,6}\s+(.+)$/gm)) {
+  [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].forEach((match) => {
     const base = (match[1] ?? "")
       .trim()
       .toLowerCase()
@@ -116,23 +118,22 @@ function anchors(file: string): Set<string> {
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
     result.add(count === 0 ? base : `${base}-${count}`);
-  }
+  });
   return result;
 }
 
 /** Relative link targets of a doc file, as [path, anchor]. */
 function relativeLinks(file: string): [string, string][] {
-  const links: [string, string][] = [];
-  for (const match of read(file).matchAll(/\]\(([^)\s]+)\)/g)) {
-    const target = match[1] ?? "";
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
-    const [path = "", anchor = ""] = target.split("#");
-    links.push([
-      path ? posix.normalize(posix.join(dirname(file), path)) : file,
-      anchor,
-    ]);
-  }
-  return links;
+  return [...read(file).matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((match) => match[1] ?? "")
+    .filter((target) => !/^[a-z][a-z0-9+.-]*:/i.test(target))
+    .map((target) => {
+      const [path = "", anchor = ""] = target.split("#");
+      return [
+        path ? posix.normalize(posix.join(dirname(file), path)) : file,
+        anchor,
+      ];
+    });
 }
 
 /** Paths `npm pack` would publish. */
@@ -200,18 +201,17 @@ describe("agent-first docs", () => {
       "dir",
     );
 
-    const examples: string[] = [];
-    for (const file of DOCS) {
-      for (const [index, block] of codeBlocks(file).entries()) {
-        if (block.lang !== "ts" && block.lang !== "tsx") continue;
+    const examples = DOCS.flatMap((file) =>
+      codeBlocks(file).flatMap((block, index) => {
+        if (block.lang !== "ts" && block.lang !== "tsx") return [];
         const name = join(
           project,
           `${file.replaceAll(/\W/g, "_")}_${index}.${block.lang}`,
         );
         writeFileSync(name, block.code);
-        examples.push(name);
-      }
-    }
+        return [name];
+      }),
+    );
     const entries = ["index.d.ts", "react.d.ts"].map((file) =>
       join(installed, "dist", file),
     );
@@ -229,13 +229,14 @@ describe("agent-first docs", () => {
     });
     const checker = program.getTypeChecker();
     const names = new Set<string>();
-    for (const entry of entries) {
+    entries.forEach((entry) => {
       const source = program.getSourceFile(entry);
       const symbol = source && checker.getSymbolAtLocation(source);
       if (!symbol) throw new Error(`no module symbol for ${entry}`);
-      for (const exported of checker.getExportsOfModule(symbol))
+      checker.getExportsOfModule(symbol).forEach((exported) => {
         names.add(exported.name);
-    }
+      });
+    });
     exportNames = [...names].toSorted();
     packed = packedFiles();
   }, 180_000);
@@ -264,12 +265,12 @@ describe("agent-first docs", () => {
   });
 
   it.each(DOCS)("every code block in %s has a language and no gaps", (file) => {
-    for (const block of codeBlocks(file)) {
+    codeBlocks(file).forEach((block) => {
       expect(block.lang, `${file}:${block.end}`).not.toBe("");
       expect(block.code, `${file}:${block.end}`).not.toMatch(
         /^\s*(\/\/\s*)?(\.\.\.|…)\s*$/m,
       );
-    }
+    });
   });
 
   it("README and API examples type-check against the built package", () => {
@@ -286,7 +287,7 @@ describe("agent-first docs", () => {
     const api = read("docs/API.md");
     const apiAnchors = anchors("docs/API.md");
     expect(exportNames.length).toBeGreaterThan(30);
-    for (const name of exportNames) {
+    exportNames.forEach((name) => {
       const rows = [
         ...readme.matchAll(
           new RegExp(
@@ -305,16 +306,16 @@ describe("agent-first docs", () => {
         `type ${name} =`,
       ].some((form) => api.includes(form));
       expect(documented, `${name} has no entry in docs/API.md`).toBe(true);
-    }
+    });
   });
 
   it("every export has a TSDoc summary in the built declarations", () => {
     const checker = program.getTypeChecker();
     const missing: string[] = [];
-    for (const file of ["index.d.ts", "react.d.ts"]) {
+    ["index.d.ts", "react.d.ts"].forEach((file) => {
       const source = program.getSourceFile(join(installed, "dist", file));
       const symbol = source && checker.getSymbolAtLocation(source);
-      for (const exported of symbol ? checker.getExportsOfModule(symbol) : []) {
+      (symbol ? checker.getExportsOfModule(symbol) : []).forEach((exported) => {
         const target =
           exported.flags & ts.SymbolFlags.Alias
             ? checker.getAliasedSymbol(exported)
@@ -326,8 +327,8 @@ describe("agent-first docs", () => {
         ) {
           missing.push(exported.name);
         }
-      }
-    }
+      });
+    });
     expect(missing).toEqual([]);
   });
 
@@ -373,20 +374,21 @@ describe("agent-first docs", () => {
       messages,
       "every throw and warning needs a literal message",
     ).toHaveLength(calls.length);
-    for (const message of messages)
-      expect(errors).toContain(`| \`${message}\` |`);
+    messages.forEach((message) => {
+      expect(errors).toContain(`| \`${message ?? ""}\` |`);
+    });
   });
 
   it.each(["README.md", "docs/API.md", "llms.txt"])(
     "relative links and anchors in %s resolve",
     (file) => {
-      for (const [path, anchor] of relativeLinks(file)) {
+      relativeLinks(file).forEach(([path, anchor]) => {
         expect(packed, `${file} -> ${path}`).toContain(path);
         if (anchor)
           expect(anchors(path), `${file} -> ${path}#${anchor}`).toContain(
             anchor,
           );
-      }
+      });
     },
   );
 
@@ -412,14 +414,14 @@ describe("agent-first docs", () => {
   it.each(["README.md", "docs/API.md", "llms.txt"])(
     "%s has descriptive link text and image alt text",
     (file) => {
-      for (const match of read(file).matchAll(/(!?)\[([^\]]*)\]\(/g)) {
+      [...read(file).matchAll(/(!?)\[([^\]]*)\]\(/g)].forEach((match) => {
         const [whole, image, text = ""] = match;
         if (image) expect(text.trim(), `${file}: ${whole}`).not.toBe("");
         else
           expect(text.trim().toLowerCase(), `${file}: ${whole}`).not.toBe(
             "here",
           );
-      }
+      });
     },
   );
 
@@ -481,7 +483,8 @@ describe("agent-first docs", () => {
     const built = readdirSync(join(installed, "dist")).map((file) =>
       readFileSync(join(installed, "dist", file), "utf8"),
     );
-    for (const text of [...shipped, ...built])
+    [...shipped, ...built].forEach((text) => {
       expect(text.toLowerCase()).not.toContain(RETIRED_DOMAIN);
+    });
   });
 });

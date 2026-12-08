@@ -31,6 +31,7 @@ const forbidden = [
   /^scripts\//,
   /^\.github\//,
   /__tests__\//,
+  /^src\/tests\//,
   /\.(test|spec)\.[cm]?[jt]sx?$/,
 ];
 

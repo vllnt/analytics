@@ -47,17 +47,21 @@ export function isStorageAvailable(): boolean {
  * storage quota is full.
  */
 export function loadConsent(): ConsentState | null {
+  // eslint-disable-next-line unicorn/no-null -- published return type is `ConsentState | null`; callers check for null
   if (typeof window === "undefined") return null;
 
   try {
     const raw = localStorage.getItem(CONSENT_STORAGE_KEY);
+    // eslint-disable-next-line unicorn/no-null -- published return type is `ConsentState | null`; callers check for null
     if (!raw) return null;
 
     const parsed: unknown = JSON.parse(raw);
+    // eslint-disable-next-line unicorn/no-null -- published return type is `ConsentState | null`; callers check for null
     if (!isValidConsentState(parsed)) return null;
 
     return parsed;
   } catch {
+    // eslint-disable-next-line unicorn/no-null -- published return type is `ConsentState | null`; callers check for null
     return null;
   }
 }
@@ -176,6 +180,7 @@ export function getConsentFromCookie(cookieString: string): boolean | null {
   const match = new RegExp(`(?:^|;\\s*)${CONSENT_COOKIE_NAME}=([^;]+)`).exec(
     cookieString,
   );
+  // eslint-disable-next-line unicorn/no-null -- published return type is `boolean | null` (null: no consent cookie)
   if (!match) return null;
   return match[1] === "1";
 }

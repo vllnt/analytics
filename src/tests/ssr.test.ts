@@ -68,7 +68,7 @@ describe("SSR safety (node environment)", () => {
     });
 
     it("track and trackPage queue nothing in SSR, so a later init flushes nothing", () => {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       track("ssr_event");
       trackPage({ path: "/ssr" });
 
@@ -95,7 +95,7 @@ describe("SSR safety (node environment)", () => {
         saveConsent(createAcceptAllConsent());
         clearConsent();
       }).not.toThrow();
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
 
     it("getConsentFromCookie parses a Cookie header in SSR", () => {

@@ -1,7 +1,15 @@
 import { type ReactNode, useEffect } from "react";
 
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 
 import {
   _resetAnalyticsState,
@@ -12,11 +20,83 @@ import {
 } from "../analytics";
 import { CONSENT_STORAGE_KEY, loadConsent } from "../consent";
 import { AnalyticsProvider, useAnalytics, useConsent } from "../react";
-import type { ConsentState } from "../types";
+import type { AnalyticsConfig, ConsentState } from "../types";
+
+import { times } from "./helpers";
+
+const baseConfig = { app: "test-app", version: 1 };
+
+/** A test wrapper that renders its children inside `AnalyticsProvider`. */
+function wrapper(config: AnalyticsConfig = baseConfig) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <AnalyticsProvider config={config}>{children}</AnalyticsProvider>;
+  };
+}
+
+/** Queues `count` events from a child's mount effect; event 1 is a page view. */
+function QueueOnMount({ count }: { count: number }) {
+  useEffect(() => {
+    times(count, (index) => {
+      if (index === 1) trackPage({ path: "/p1" });
+      else track(`event_${index}`);
+    });
+  }, [count]);
+  return null;
+}
+
+/** Queues 120 events from a child's mount effect. */
+function Queue120() {
+  useEffect(() => {
+    times(120, (index) => {
+      track(`event_${index}`);
+    });
+  }, []);
+  return null;
+}
+
+/** The names or paths of the first `length` events `QueueOnMount` queues. */
+const firstEvents = (length: number): string[] =>
+  Array.from({ length }, (_, index) =>
+    index === 1 ? "/p1" : `event_${index}`,
+  );
+
+function AcceptButton() {
+  const { acceptAll } = useAnalytics();
+  return (
+    <button onClick={acceptAll} type="button">
+      accept
+    </button>
+  );
+}
+
+/** Event names and page paths logged by the flush, in order. */
+const flushed = (logSpy: MockInstance<typeof console.log>): string[] =>
+  (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
+    if (label === "[analytics:track]") return [(data as { name: string }).name];
+    if (label === "[analytics:page]")
+      return [String((data as { path: unknown }).path)];
+    return [];
+  });
+
+/** Store a consent choice, then make every storage write throw. */
+const storeThenFill = (analytics: boolean): ConsentState => {
+  const consent: ConsentState = {
+    analytics,
+    functional: true,
+    timestamp: "2025-01-01T00:00:00.000Z",
+    version: 1,
+  };
+  localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException(
+      "The quota has been exceeded.",
+      "QuotaExceededError",
+    );
+  });
+  return consent;
+};
 
 describe("react", () => {
-  const baseConfig = { app: "test-app", version: 1 };
-
   beforeEach(() => {
     localStorage.clear();
     _resetAnalyticsState();
@@ -190,12 +270,6 @@ describe("react", () => {
   });
 
   describe("AnalyticsProvider", () => {
-    const wrapper =
-      (config = baseConfig) =>
-      ({ children }: { children: ReactNode }) => (
-        <AnalyticsProvider config={config}>{children}</AnalyticsProvider>
-      );
-
     it("provides analytics context", async () => {
       const { result } = renderHook(() => useAnalytics(), {
         wrapper: wrapper(),
@@ -538,7 +612,7 @@ describe("react", () => {
       });
 
       track("while_declined");
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       act(() => {
         result.current.acceptAll();
       });
@@ -552,39 +626,6 @@ describe("react", () => {
   });
 
   describe("maxQueuedEvents", () => {
-    /** Queues `count` events from a child's mount effect; event 1 is a page view. */
-    function QueueOnMount({ count }: { count: number }) {
-      useEffect(() => {
-        for (let index = 0; index < count; index++) {
-          if (index === 1) trackPage({ path: "/p1" });
-          else track(`event_${index}`);
-        }
-      }, [count]);
-      return null;
-    }
-    const firstEvents = (length: number): string[] =>
-      Array.from({ length }, (_, index) =>
-        index === 1 ? "/p1" : `event_${index}`,
-      );
-
-    function AcceptButton() {
-      const { acceptAll } = useAnalytics();
-      return (
-        <button onClick={acceptAll} type="button">
-          accept
-        </button>
-      );
-    }
-
-    const flushed = (logSpy: ReturnType<typeof vi.spyOn>): string[] =>
-      (logSpy.mock.calls as unknown[][]).flatMap(([label, data]) => {
-        if (label === "[analytics:track]")
-          return [(data as { name: string }).name];
-        if (label === "[analytics:page]")
-          return [String((data as { path: unknown }).path)];
-        return [];
-      });
-
     // Analytics is started with a second config whose limit is above the
     // queued count, so the trim in initAnalytics cannot hide a missing cap.
     it.each([
@@ -603,7 +644,7 @@ describe("react", () => {
         );
         expect(isAnalyticsEnabled()).toBe(false);
 
-        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, "log").mockReturnValue();
         initAnalytics({ ...baseConfig, debug: true, maxQueuedEvents: 200 });
 
         expect(isAnalyticsEnabled()).toBe(true);
@@ -612,12 +653,6 @@ describe("react", () => {
     );
 
     it("AnalyticsProvider sets the limit before child effects queue events", () => {
-      function Queue120() {
-        useEffect(() => {
-          for (let index = 0; index < 120; index++) track(`event_${index}`);
-        }, []);
-        return null;
-      }
       const config = { ...baseConfig, debug: true, maxQueuedEvents: 150 };
       const view = render(
         <AnalyticsProvider config={config}>
@@ -626,7 +661,7 @@ describe("react", () => {
         </AnalyticsProvider>,
       );
 
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockReturnValue();
       act(() => {
         view.getByRole("button").click();
       });
@@ -680,7 +715,7 @@ describe("react", () => {
         });
         track("after_choice");
 
-        const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, "log").mockReturnValue();
         act(() => {
           result.current.acceptAll();
         });
@@ -695,23 +730,6 @@ describe("react", () => {
   });
 
   describe("stored consent with full storage (writes throw, reads work)", () => {
-    const storeThenFill = (analytics: boolean): ConsentState => {
-      const consent: ConsentState = {
-        analytics,
-        functional: true,
-        timestamp: "2025-01-01T00:00:00.000Z",
-        version: 1,
-      };
-      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(consent));
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-        throw new DOMException(
-          "The quota has been exceeded.",
-          "QuotaExceededError",
-        );
-      });
-      return consent;
-    };
-
     it("AnalyticsProvider keeps a stored decline and stays blocked", () => {
       const declined = storeThenFill(false);
       const { result } = renderHook(() => useAnalytics(), {
@@ -767,9 +785,7 @@ describe("react", () => {
 
   describe("useAnalytics error handling", () => {
     it("throws when used outside provider", () => {
-      const consoleSpy = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
+      const consoleSpy = vi.spyOn(console, "error").mockReturnValue();
 
       expect(() => {
         renderHook(() => useAnalytics());

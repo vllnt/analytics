@@ -33,22 +33,30 @@ export type TutorialEventName =
  */
 export type TutorialEventProperties = {
   /** Completion percentage (0-100) */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   completion_percent?: number;
   /** User's locale */
   locale: string;
   /** Navigation method used */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   navigation_type?: "keyboard" | "next" | "prev" | "toc";
   /** Section identifier */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   section_id?: string;
   /** Section position (0-indexed) */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   section_index?: number;
   /** Time spent in seconds */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   time_spent_seconds?: number;
   /** Total number of sections */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   total_sections?: number;
   /** Unique tutorial identifier (contentId) */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   tutorial_id: string;
   /** Human-readable tutorial title */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- published TutorialEventProperties key (snake_case event property name)
   tutorial_title: string;
 };
 
@@ -69,6 +77,7 @@ export type AnalyticsConfig = {
   app: string;
   /** Enable debug mode */
   debug?: boolean;
+  // eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; the flagged word asks for a count, not a hedge
   /**
    * How many `track` and `trackPage` calls are queued before `initAnalytics`
    * runs; later calls are dropped. `0` queues nothing. Defaults to
@@ -101,6 +110,7 @@ export type UseConsentReturn = {
   declineAnalytics: () => void;
   /** Whether consent has been given (any response) */
   hasResponded: boolean;
+  // eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; rewording it changes the declarations
   /** Whether currently loading from storage */
   isLoading: boolean;
   /** Reset consent (will re-show banner) */

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true,
+    // Lint-only program: nothing emits, so declaration checks do not apply.
+    "declaration": false
+  },
+  "include": ["src", "*.ts", "*.js"]
+}

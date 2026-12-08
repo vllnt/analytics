@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Internal: code meets @vllnt/eslint-config 2.4.0 and @vllnt/typescript with no loosening; no API
+  change.
+- `getAnalyticsState()` leaves out `debug`, `version`, `userId` and `traits` when they are not set,
+  instead of holding them as `undefined`. Its JSON and the order of the keys that are set stay the same.
+
 ## [0.2.1] - 2026-12-02
 
 ### Changed

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 
 import {
   clearConsent,
@@ -18,6 +26,24 @@ import {
 } from "../consent";
 import type { ConsentState } from "../types";
 
+/** Store a consent choice, then make every storage write throw. */
+const store = (analytics: boolean): ConsentState => {
+  const state: ConsentState = {
+    analytics,
+    functional: true,
+    timestamp: "2025-01-01T00:00:00.000Z",
+    version: 1,
+  };
+  localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(state));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException(
+      "The quota has been exceeded.",
+      "QuotaExceededError",
+    );
+  });
+  return state;
+};
+
 describe("consent", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -26,6 +52,7 @@ describe("consent", () => {
     // Reset navigator.doNotTrack
     Object.defineProperty(navigator, "doNotTrack", {
       configurable: true,
+      // eslint-disable-next-line unicorn/no-null -- navigator.doNotTrack is null when unset (DOM contract)
       value: null,
       writable: true,
     });
@@ -48,12 +75,14 @@ describe("consent", () => {
     });
 
     it("returns false for null", () => {
+      // eslint-disable-next-line unicorn/no-null -- the guard must reject null, which JSON.parse("null") returns
       expect(isValidConsentState(null)).toBe(false);
     });
 
     it("returns false for non-object", () => {
       expect(isValidConsentState("string")).toBe(false);
       expect(isValidConsentState(123)).toBe(false);
+      // eslint-disable-next-line unicorn/no-useless-undefined -- the parameter is required; the test passes undefined on purpose
       expect(isValidConsentState(undefined)).toBe(false);
     });
 
@@ -117,7 +146,7 @@ describe("consent", () => {
 
   describe("loadConsent", () => {
     it("returns null when no consent stored", () => {
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
 
     it("returns stored consent when valid", () => {
@@ -134,7 +163,7 @@ describe("consent", () => {
 
     it("returns null for invalid JSON", () => {
       localStorage.setItem(CONSENT_STORAGE_KEY, "invalid json {{{");
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
 
     it("returns null for invalid consent structure", () => {
@@ -142,7 +171,7 @@ describe("consent", () => {
         CONSENT_STORAGE_KEY,
         JSON.stringify({ invalid: true }),
       );
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
   });
 
@@ -199,7 +228,7 @@ describe("consent", () => {
 
       clearConsent();
 
-      expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe(null);
+      expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBeNull();
     });
 
     it("clears the cookie", () => {
@@ -344,6 +373,7 @@ describe("consent", () => {
     it("returns false when doNotTrack is not set", () => {
       Object.defineProperty(navigator, "doNotTrack", {
         configurable: true,
+        // eslint-disable-next-line unicorn/no-null -- navigator.doNotTrack is null when unset (DOM contract)
         value: null,
         writable: true,
       });
@@ -362,7 +392,7 @@ describe("consent", () => {
     });
 
     it("returns null when cookie not present", () => {
-      expect(getConsentFromCookie("other-cookie=value")).toBe(null);
+      expect(getConsentFromCookie("other-cookie=value")).toBeNull();
     });
 
     it("handles multiple cookies", () => {
@@ -374,19 +404,19 @@ describe("consent", () => {
     });
 
     it("returns null for empty string", () => {
-      expect(getConsentFromCookie("")).toBe(null);
+      expect(getConsentFromCookie("")).toBeNull();
     });
 
     it("ignores cookies whose name only ends with the consent cookie name (AC-18)", () => {
-      expect(getConsentFromCookie(`evil-${CONSENT_COOKIE_NAME}=1`)).toBe(null);
+      expect(getConsentFromCookie(`evil-${CONSENT_COOKIE_NAME}=1`)).toBeNull();
       expect(
         getConsentFromCookie(`a=b; evil-${CONSENT_COOKIE_NAME}=1; c=d`),
-      ).toBe(null);
+      ).toBeNull();
     });
 
     it("returns null when the cookie value is empty", () => {
-      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=`)).toBe(null);
-      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=; a=b`)).toBe(null);
+      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=`)).toBeNull();
+      expect(getConsentFromCookie(`${CONSENT_COOKIE_NAME}=; a=b`)).toBeNull();
     });
 
     it('returns false for any value other than "1"', () => {
@@ -417,9 +447,9 @@ describe("consent", () => {
   });
 
   describe("storage unavailable paths", () => {
-    let setItemSpy: ReturnType<typeof vi.spyOn>;
-    let getItemSpy: ReturnType<typeof vi.spyOn>;
-    let removeItemSpy: ReturnType<typeof vi.spyOn>;
+    let setItemSpy: MockInstance<Storage["setItem"]>;
+    let getItemSpy: MockInstance<Storage["getItem"]>;
+    let removeItemSpy: MockInstance<Storage["removeItem"]>;
 
     beforeEach(() => {
       setItemSpy = vi
@@ -446,7 +476,7 @@ describe("consent", () => {
     });
 
     it("loadConsent returns null when localStorage cannot be read (AC-7)", () => {
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
 
     it("saveConsent returns early without error when storage unavailable (AC-7)", () => {
@@ -470,23 +500,6 @@ describe("consent", () => {
   });
 
   describe("full storage (writes throw, reads work)", () => {
-    const store = (analytics: boolean): ConsentState => {
-      const state: ConsentState = {
-        analytics,
-        functional: true,
-        timestamp: "2025-01-01T00:00:00.000Z",
-        version: 1,
-      };
-      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(state));
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-        throw new DOMException(
-          "The quota has been exceeded.",
-          "QuotaExceededError",
-        );
-      });
-      return state;
-    };
-
     it("loadConsent returns a stored decline although the write probe fails", () => {
       const declined = store(false);
 
@@ -507,18 +520,18 @@ describe("consent", () => {
         throw new Error("SecurityError");
       });
 
-      expect(loadConsent()).toBe(null);
+      expect(loadConsent()).toBeNull();
     });
   });
 
   describe("saveConsent error handling", () => {
     it("calls console.warn when localStorage.setItem throws after availability check (AC-8)", () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockReturnValue();
 
       const setItemSpy = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation((key: string) => {
-          if (key === "__storage_test__") return undefined;
+          if (key === "__storage_test__") return;
           throw new Error("QuotaExceededError");
         });
 
@@ -622,12 +635,12 @@ describe("consent", () => {
 
   describe("consent round-trip under storage failure", () => {
     it("consent reversal occurs when saveConsent fails silently (AC-10)", () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockReturnValue();
 
       const setItemSpy = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation((key: string) => {
-          if (key === "__storage_test__") return undefined;
+          if (key === "__storage_test__") return;
           throw new Error("QuotaExceededError");
         });
 
@@ -638,7 +651,7 @@ describe("consent", () => {
 
       const reloaded = loadConsent();
 
-      expect(reloaded).toBe(null);
+      expect(reloaded).toBeNull();
 
       warnSpy.mockRestore();
     });
